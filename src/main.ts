@@ -59,6 +59,7 @@ import { ephemeris } from './core/Ephemeris';
 import { SOLAR_BELTS, SOLAR_SYSTEM } from './data/solarSystem';
 import { SmallBodyCatalog } from './data/SmallBodies';
 import { parseLaunch, type LaunchParams } from './app/share';
+import { FramePacer, paceFps, STILL_PX_PER_S } from './app/framePacing';
 import { Welcome } from './ui/Welcome';
 import { LoadProgress } from './ui/LoadProgress';
 import type { MissionPlan } from './astro/mission';
@@ -228,6 +229,11 @@ class App implements UIHost {
       return s;
     });
     this.starPoints = new StarPoints(catalog, scene);
+    // the deep tiers drop their arrays once uploaded: a restored context needs them back
+    this.engine.renderer.domElement.addEventListener('webglcontextlost', () => this.starPoints.contextLost());
+    // any touch, click, wheel or key ends a still view at once (frame pacing), before the camera reacts
+    const moved = (): void => { this.stillFor = 0; };
+    for (const type of ['pointerdown', 'pointermove', 'wheel', 'keydown']) window.addEventListener(type, moved, { capture: true, passive: true });
     catalog.onTier(() => this.updateRealCoverage());
     this.procPoints = new ProcStarPoints(this.universe.procStars, scene);
     this.grid = new SkyGrid(scene);
@@ -2388,13 +2394,14 @@ class App implements UIHost {
    * comfortable for a while. Measured over one-second windows; the first seconds after load
    * and tab switches (huge gaps) are ignored.
    */
-  private adaptResolution(now: number, rawDt: number): void {
+  private adaptResolution(now: number, rawDt: number, paced: boolean): void {
     const s = this.settings;
     if (!s.autoResolution) {
       if (this.autoScale !== 1) { this.autoScale = 1; this.applyRenderScale(); }
       return;
     }
-    if (now < 6000 || rawDt > 0.5 || document.hidden) { this.fpsAcc = 0; this.frameTimes.length = 0; return; }
+    // a paced frame rate (framePacing.ts) is no measure of the device
+    if (now < 6000 || rawDt > 0.5 || document.hidden || paced) { this.fpsAcc = 0; this.frameTimes.length = 0; return; }
     this.fpsAcc += rawDt;
     this.frameTimes.push(rawDt);
     if (this.fpsAcc < 1) return;
@@ -2437,8 +2444,8 @@ class App implements UIHost {
    * Over four seconds after the load settles, a device whose median frame rate stays low is moved
    * to the lowest level once (and remembered); the resolution governor takes over afterwards.
    */
-  private probeGraphics(now: number, rawDt: number): void {
-    if (now < 6000 || rawDt > 0.5 || document.hidden) return;
+  private probeGraphics(now: number, rawDt: number, paced: boolean): void {
+    if (now < 6000 || rawDt > 0.5 || document.hidden || paced) return;
     this.probeAcc += rawDt;
     this.frameTimes.push(rawDt);
     if (this.probeAcc < 4) return;
@@ -2458,14 +2465,62 @@ class App implements UIHost {
     this.ui.syncSettings();
   }
 
+  /* ---------------- Frame pacing (framePacing.ts) ---------------- */
+  private readonly pacer = new FramePacer();
+  /** seconds the view has been still (viewStill), reset by any input */
+  private stillFor = 0;
+  private readonly stillQuat = new Quaternion();
+  /** the bodies viewStill watches this frame and watched the last, and the camera's position in each one's rotating frame */
+  private readonly stillWatch: Array<CelestialBody | null> = [null, null, null, null, null];
+  private readonly stillBodies: Array<CelestialBody | null> = [null, null, null, null, null];
+  private readonly stillRel = this.stillWatch.map(() => new Vector3());
+  private readonly stillPrev = new Vector3();
+  private readonly stillQ = new Quaternion();
+
+  /**
+   * Whether nothing on screen moves faster than a still view's pace can show (STILL_PX_PER_S): no
+   * flight, automatic camera move or time-lapse, the view not turning, and none of the bodies it
+   * watches (the system's star, the nearest body and what it orbits, the target, the selection)
+   * sliding across it. A body's motion is the camera's, in the body's rotating frame, over the
+   * distance to its surface: how fast its nearest surface crosses the view, whether the body moves,
+   * spins (a pulsar's beams) or the camera drifts.
+   */
+  private viewStill(dt: number, pxPerRad: number): boolean {
+    const cam = this.camera;
+    let still = !cam.autopilot && cam.autoOrbit === 0 && cam.autoDolly === 0 && cam.speed === 0 && Math.abs(this.time.effectiveRate) <= 1;
+    // the angle anything on screen may move this frame
+    const limit = (STILL_PX_PER_S / pxPerRad) * dt;
+    const turn = 2 * Math.acos(Math.min(1, Math.abs(cam.quaternion.dot(this.stillQuat))));
+    this.stillQuat.copy(cam.quaternion);
+    if (turn > limit) still = false;
+    const watch = this.stillWatch;
+    watch[0] = this.universe.star; watch[1] = cam.nearest; watch[2] = cam.nearest?.parent ?? null; watch[3] = cam.target; watch[4] = this.selected;
+    for (let k = 0; k < watch.length; k++) {
+      const b = watch[k], rel = this.stillRel[k];
+      const same = b !== null && b === this.stillBodies[k];
+      this.stillBodies[k] = b;
+      if (!b) continue;
+      const prev = this.stillPrev.copy(rel);
+      rel.copy(cam.position).sub(b.position).applyQuaternion(this.stillQ.copy(b.rotation).invert());
+      if (!same) { still = false; continue; }
+      const surface = Math.max(rel.length() - b.radius, b.radius * 1e-3, 1e-6);
+      if (prev.distanceTo(rel) / surface > limit) still = false;
+    }
+    return still;
+  }
+
   /* ---------------- Frame ---------------- */
   private frame = (now: number): void => {
     requestAnimationFrame(this.frame);
+    // fewer frames while nothing on screen needs them: a phone menu over the dimmed scene, a still
+    // view on a phone (framePacing.ts). A frame left out is left out whole: dt spans the gap.
+    const pace = paceFps({ warmingUp: this.warmingUp, dimmed: this.ui.sceneDimmed, stillFor: this.engine.mobile ? this.stillFor : 0 });
+    if (!this.pacer.due(now, pace) && !this.wantScreenshot && !this.captures.length) return;
     const rawDt = (now - this.last) / 1000;
     const dt = Math.min(0.1, Math.max(0.0001, rawDt));
     this.last = now;
-    if (this.gfxProbe) this.probeGraphics(now, rawDt);
-    else this.adaptResolution(now, rawDt);
+    if (this.gfxProbe) this.probeGraphics(now, rawDt, pace > 0);
+    else this.adaptResolution(now, rawDt, pace > 0);
 
     // Simulation
     this.time.advance(dt);
@@ -2499,6 +2554,7 @@ class App implements UIHost {
     const star = this.universe.star;
     const pxPerRad = eng.height / 2 / Math.tan(fovRad / 2);
     const s = this.settings;
+    this.stillFor = this.viewStill(dt, pxPerRad) ? this.stillFor + dt : 0;
     this.universe.toParsecs(camPos, this.camPc);
     // the observable universe is the edge of the world: nothing to see beyond it, and the
     // altitude-scaled speed would otherwise keep doubling for ever out there

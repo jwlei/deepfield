@@ -78,6 +78,7 @@ import godraysMaskFrag from './godrays_mask.frag?raw';
 import godraysBlurFrag from './godrays_blur.frag?raw';
 import godraysAddFrag from './godrays_add.frag?raw';
 import gasCommon from './gas_common.glsl?raw';
+import logDepthPoint from './logdepth_point.glsl?raw';
 import bakedCommon from './baked_common.glsl?raw';
 import bakeCommon from './bake_common.glsl?raw';
 import skinCommon from './skin_common.glsl?raw';
@@ -145,17 +146,17 @@ export const Shaders = {
   plumeFrag: common + '\n' + lighting + '\n' + plumeFrag,
   coronaFrag: common + '\n' + coronaFrag,
   billboardVert,
-  pointsVert,
+  pointsVert: logDepthPoint + '\n' + pointsVert,
   pointsFrag,
-  starsVert,
+  starsVert: logDepthPoint + '\n' + starsVert,
   starsFrag,
   orbitVert,
   orbitFrag,
   beltVert,
   beltFrag,
-  galaxyCloudVert,
-  nebulaCloudVert,
-  galaxyVert,
+  galaxyCloudVert: logDepthPoint + '\n' + galaxyCloudVert,
+  nebulaCloudVert: logDepthPoint + '\n' + nebulaCloudVert,
+  galaxyVert: logDepthPoint + '\n' + galaxyVert,
   galaxyFrag,
   beamVert,
   beamFrag,

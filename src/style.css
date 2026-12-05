@@ -840,6 +840,13 @@ a { color: var(--accent); }
    Android) do not apply over the WebGL canvas, so the labels drawn on it would show through. */
 canvas#scene, canvas#overlay { transition: filter 0.25s ease; }
 body.scene-dim canvas#scene, body.scene-dim canvas#overlay { filter: blur(14px) brightness(0.5); }
+/* the scene is blurred already, and the glass over it is 92 % opaque on phones: blurring what shows
+   through a second time changed nothing on screen, and every backdrop blur is a pass of its own for
+   the compositor each time the scene below it changes */
+body.scene-dim .tabbar, body.scene-dim .sheet, body.scene-dim #settings, body.scene-dim #mission, body.scene-dim .explore-menu,
+body.scene-dim #info.dock-card, body.scene-dim .info-pill, body.scene-dim .ss-item, body.scene-dim #surface-bar, body.scene-dim #toast {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
 
 /* Auto-hide (Settings › Display): the controls fade while the scene is dragged or left alone */
 #ui > #topbar, #ui > #bottombar, #ui > #tabbar, #ui > #system-strip, #ui > #surface-bar { transition: opacity 0.35s ease; }

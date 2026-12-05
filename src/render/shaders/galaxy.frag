@@ -1,4 +1,3 @@
-#include <logdepthbuf_pars_fragment>
 varying vec3 vColor;
 varying float vAlpha;
 varying vec4 vInvSig;
@@ -218,7 +217,7 @@ float peculiarLight(vec2 p, out vec3 col) {
 }
 
 void main() {
-  #include <logdepthbuf_fragment>
+  // depth: written by the vertex (logdepth_point.glsl), so early-Z stays on
   // p: offset in units of the galaxy radius (|p| = 1 ↔ visible edge). gl_PointCoord has its
   // origin top-left (y down) while the projected axes in vInvSig/vDiscInv are view-space (y up),
   // so flip y — otherwise the sprite is a mirror image of the point cloud it hands over to.

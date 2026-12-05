@@ -327,6 +327,8 @@ export class UI {
 
   /* ---------------- Phones: tab bar and sheets ---------------- */
   private readonly phoneMq = window.matchMedia('(max-width: 700px)');
+  /** a phone menu covers the scene, dimmed and blurred behind it: the app draws it at a lower rate */
+  sceneDimmed = false;
   private readonly uiEl = $('ui');
   private readonly tabbar = $('tabbar');
   private readonly searchSheet = $('sheet-search');
@@ -453,7 +455,8 @@ export class UI {
     });
     this.uiEl.classList.toggle('sheet-open', cur !== 'explore');
     // menus you read (not Time, where the scene is what you watch) blur and dim the scene behind them
-    document.body.classList.toggle('scene-dim', this.phoneMq.matches && (cur === 'search' || cur === 'missions' || cur === 'more'));
+    this.sceneDimmed = this.phoneMq.matches && (cur === 'search' || cur === 'missions' || cur === 'more');
+    document.body.classList.toggle('scene-dim', this.sceneDimmed);
   }
 
   /** the search field lives in the top bar on wide screens and in the search sheet on phones */

@@ -128,7 +128,11 @@ export class GalaxyCloud {
   }
 
   /** Daytime sky (0 none … 1 full): the Milky Way is the first thing a bright sky takes */
-  setDaylight(d: number): void { this.mat.uniforms.uDaylight.value = Math.min(1, d * 1.5); }
+  setDaylight(d: number): void {
+    this.mat.uniforms.uDaylight.value = Math.min(1, d * 1.5);
+    // a sky this bright leaves none of it (the shader multiplies by 1 − daylight): skip the draw
+    this.mat.visible = this.mat.uniforms.uDaylight.value < 1;
+  }
 
   /** @param camPc camera (scene pc) @param fovDeg vertical field of view */
   update(camPc: Vector3, pxPerRad: number, pixelRatio: number, visible: boolean, fovDeg = 50): void {

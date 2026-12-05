@@ -1,5 +1,4 @@
 #include <common>
-#include <logdepthbuf_pars_vertex>
 attribute float size;      // pixels
 attribute vec3 color;
 attribute float alpha;
@@ -12,5 +11,5 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = size * uPixelRatio;
-  #include <logdepthbuf_vertex>
+  pointLogDepth(); // logdepth_point.glsl
 }

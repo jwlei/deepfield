@@ -86,9 +86,15 @@ export class ProcClouds {
   setDaylight(d: number): void {
     this.daylight = Math.min(1, d * 1.5);
     for (const c of this.clouds.values()) {
-      c.mat.uniforms.uDaylight.value = this.daylight;
-      if (c.dust) c.dust.mat.uniforms.uDaylight.value = this.daylight;
+      this.applyDaylight(c.mat);
+      if (c.dust) this.applyDaylight(c.dust.mat);
     }
+  }
+
+  /** the fade, and no draw at all once it is complete (both shaders multiply by 1 − daylight) */
+  private applyDaylight(mat: ShaderMaterial): void {
+    mat.uniforms.uDaylight.value = this.daylight;
+    mat.visible = this.daylight < 1;
   }
 
   private lastTime = 0;
@@ -293,6 +299,7 @@ export class ProcClouds {
       blending: AdditiveBlending,
       depthWrite: false,
     });
+    this.applyDaylight(mat);
     const points = new Points(geo, mat);
     points.frustumCulled = false;
     points.renderOrder = -11;
@@ -318,6 +325,7 @@ export class ProcClouds {
         // dst · (1 − a): it only takes light away
         blending: CustomBlending, blendSrc: ZeroFactor, blendDst: OneMinusSrcAlphaFactor,
       });
+      this.applyDaylight(dmat);
       const dp = new Points(dgeo, dmat);
       dp.frustumCulled = false;
       // after the gas it shadows, before the stars (drawn on top, as with the raymarched clouds)

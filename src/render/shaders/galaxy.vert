@@ -1,5 +1,4 @@
 #include <common>
-#include <logdepthbuf_pars_vertex>
 // Galaxy sprites. One point per galaxy; `position` is the centre in parsecs (scene frame,
 // relative to the Sun). The fragment shader draws an analytic disc/ellipsoid with spiral arms.
 attribute float radius;     // pc
@@ -127,5 +126,5 @@ void main() {
   float redshift = smoothstep(8.0e8, 1.3e10, d);
   vColor = mix(vColor, vec3(1.0, 0.42, 0.22), redshift * 0.85);
   vProc = procedural ? uTint.a : 0.0;
-  #include <logdepthbuf_vertex>
+  pointLogDepth(); // logdepth_point.glsl
 }

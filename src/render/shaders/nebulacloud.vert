@@ -1,5 +1,4 @@
 #include <common>
-#include <logdepthbuf_pars_vertex>
 // Image-based nebula point cloud. `position` is nebula-local (pc; x right, y up as seen from
 // Earth, z toward Earth); each point is a soft gas blob of radius uBlobRadius·size (pc) whose
 // surface brightness is kept distance-independent, like the galaxy clouds.
@@ -39,5 +38,5 @@ void main() {
   gl_PointSize = 2.0 * px * uPixelRatio;      // point size is a diameter
   vColor = color;
   vAlpha = min(a, 1.0);
-  #include <logdepthbuf_vertex>
+  pointLogDepth(); // logdepth_point.glsl
 }

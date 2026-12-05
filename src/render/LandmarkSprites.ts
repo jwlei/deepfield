@@ -237,7 +237,12 @@ export class LandmarkSprites {
   setVisible(v: boolean): void { this.mesh.visible = v; }
 
   /** Daytime sky (0 none … 1 full): the sprites drown like the stars do */
-  setDaylight(d: number): void { this.mat.uniforms.uDaylight.value = Math.min(1, d * 1.5); }
+  setDaylight(d: number): void {
+    this.mat.uniforms.uDaylight.value = Math.min(1, d * 1.5);
+    // a sky this bright leaves none of it (the shader multiplies by 1 − daylight): skip the draw. The
+    // mesh's own visibility is left alone: it says whether the sprites are on at all.
+    this.mat.visible = this.mat.uniforms.uDaylight.value < 1;
+  }
 
   /** number of landmarks the buffers were built for */
   get count(): number { return this.geo.instanceCount; }

@@ -36,7 +36,10 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new WebGLRenderer({
       canvas,
-      antialias: true,
+      // the scene is drawn into the composer's multisampled target (below); the canvas only ever gets
+      // the output pass's full-screen quad, which has no edges to smooth: its own MSAA buffer was
+      // memory and a resolve every frame for nothing
+      antialias: false,
       logarithmicDepthBuffer: true,
       powerPreference: 'high-performance',
       alpha: false,
