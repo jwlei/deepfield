@@ -1373,7 +1373,7 @@ export class UI {
    */
   updateScale(spanKm: number | null, widthPx: number): void {
     this.scaleRuler.update(this.host.settings.scaleRuler, spanKm, widthPx);
-    // Re-centre shows while a zoom toward a spot has moved the pivot off the centre of what is followed
+    // Re-centre shows while a zoom toward an object has left the pivot off the centre of what is followed
     const cam = this.host.camera;
     const off = cam.offCentre;
     if (this.recenterBtn.hidden === off) this.recenterBtn.hidden = !off;

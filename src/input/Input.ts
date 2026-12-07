@@ -30,7 +30,7 @@ export class Input {
   private pinchDist = 0;
   private pinchCx = 0;
   private pinchCy = 0;
-  /** where the wheel or pinch zooms toward: the pointer, or the point between the fingers (CSS px) */
+  /** where the wheel or pinch gesture is: the pointer, or the point between the fingers (CSS px) */
   private zoomX = NaN;
   private zoomY = NaN;
   /** the last wheel event, to tell a new wheel gesture from the rest of one */
@@ -158,8 +158,6 @@ export class Input {
       this.pinchDist = dist;
       this.pinchCx = cx;
       this.pinchCy = cy;
-      this.zoomX = cx;
-      this.zoomY = cy;
       return;
     }
     if (!this.dragging) return;
@@ -221,8 +219,8 @@ export class Input {
   };
 
   /** Consume per-frame accumulators. */
-  flush(): { dx: number; dy: number; wheel: number; pinch: number; panX: number; panY: number; zoomX: number; zoomY: number } {
-    const r = { dx: this.dragX, dy: this.dragY, wheel: this.wheel, pinch: this.pinch, panX: this.panX, panY: this.panY, zoomX: this.zoomX, zoomY: this.zoomY };
+  flush(): { dx: number; dy: number; wheel: number; pinch: number; panX: number; panY: number } {
+    const r = { dx: this.dragX, dy: this.dragY, wheel: this.wheel, pinch: this.pinch, panX: this.panX, panY: this.panY };
     this.dragX = 0;
     this.dragY = 0;
     this.wheel = 0;

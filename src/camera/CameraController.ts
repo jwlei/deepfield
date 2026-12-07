@@ -3,7 +3,7 @@ import type { CelestialBody } from '../core/CelestialBody';
 import { PARSEC_KM } from '../core/constants';
 import type { Universe } from '../core/Universe';
 import type { Input } from '../input/Input';
-import { clampOutsideSphere, clampToDistance, pointOnPivotPlane, scaleAbout, screenRay } from './zoomMath';
+import { clampOutsideSphere, clampToDistance, scaleAbout } from './zoomMath';
 
 export type CameraMode = 'free' | 'orbit' | 'surface';
 
@@ -34,7 +34,7 @@ export interface ZoomSnap {
   taken?: boolean;
 }
 
-/** the closest a zoom toward an empty spot gets to it (km) */
+/** the closest a zoom gets to the point it goes toward, beyond the limit of what is followed (km) */
 const MIN_ZOOM_KM = 1e-3;
 
 /**
@@ -168,8 +168,6 @@ const _v = new Vector3();
 const _v2 = new Vector3();
 const _pv = new Vector3();
 const _cam = new Vector3();
-const _ray = new Vector3();
-const _fwd = new Vector3();
 const _spot = new Vector3();
 const _off = new Vector3();
 const _q = new Quaternion();
@@ -248,8 +246,8 @@ export class CameraController {
   /** Non-body orbit pivot (galaxy, nebula…); used when `target` is null */
   anchor: OrbitAnchor | null = null;
   /**
-   * The orbit pivot moved off the centre of what is followed (a zoom toward a spot beside it): the
-   * pivot is that body's or point's position plus `offset`. Tied to it: once the camera follows
+   * The orbit pivot sits off the centre of what is followed (a zoom toward an object handed the
+   * pivot over to it where it was): the pivot is that body's or point's position plus `offset`. Tied to it: once the camera follows
    * anything else the offset no longer applies, and every flight clears it.
    */
   private shift: { of: CelestialBody | OrbitAnchor; offset: Vector3 } | null = null;
@@ -330,8 +328,7 @@ export class CameraController {
 
   /**
    * Keep the pivot at `pv`, as an offset from what is followed. Within a thousandth of the viewing
-   * distance (under a pixel) it counts as the centre: a zoom with the pointer near the middle of the
-   * screen leaves no offset to re-centre from.
+   * distance (under a pixel) it counts as the centre: nothing to re-centre from.
    */
   private setPivotAt(pv: Vector3): void {
     const of = this.target ?? this.anchor;
@@ -361,9 +358,9 @@ export class CameraController {
 
   /**
    * What a wheel / pinch step zooms toward: the object near where the gesture started (followed from
-   * the first step in), else the spot under the pointer at the pivot's depth, else the pivot.
+   * the first step in), else the pivot.
    */
-  private zoomSpot(f: number, pv: Vector3, offset: Vector3, x: number, y: number, w: number, h: number, fovRad: number): { point: Vector3; minKm: number } {
+  private zoomPoint(f: number, pv: Vector3): { point: Vector3; minKm: number } {
     const snap = this.zoomSnap;
     if (snap) {
       if (f < 1 && !snap.taken) {
@@ -380,12 +377,6 @@ export class CameraController {
         snap.onTake();
       }
       return { point: snap.body ? snap.body.position : snap.point, minKm: snap.minKm };
-    }
-    if (Number.isFinite(x) && w > 0 && h > 0) {
-      const ray = screenRay(x, y, w, h, fovRad, this.quaternion, _ray);
-      const fwd = _fwd.set(0, 0, -1).applyQuaternion(this.quaternion);
-      const spot = pointOnPivotPlane(_cam.copy(pv).add(offset), ray, fwd, pv, _spot);
-      if (spot) return { point: spot, minKm: MIN_ZOOM_KM };
     }
     return { point: _spot.copy(pv), minKm: MIN_ZOOM_KM };
   }
@@ -814,13 +805,13 @@ export class CameraController {
     // a flight or a mode switch of any kind ends the stand
     if (this.mode !== 'surface' && this.autopilot?.kind !== 'land') this.surface = null;
 
-    const { dx, dy, wheel, pinch, panX, panY, zoomX, zoomY } = input.flush();
+    const { dx, dy, wheel, pinch, panX, panY } = input.flush();
     const ySign = this.invertY ? -1 : 1;
     const touching = pinch !== 0 || panX !== 0 || panY !== 0;
 
     // 2. Autopilot
     if (this.autopilot) {
-      // a flight ends any zoom toward a spot: it arrives at the centre of what it flies to
+      // a flight ends any off-centre pivot: it arrives at the centre of what it flies to
       this.shift = null;
       this.zoomSnap = null;
       const ap = this.autopilot;
@@ -1025,10 +1016,10 @@ export class CameraController {
           offset.setLength(Math.max(tgt.radius * 1.3, offset.length() * Math.exp(this.autoDolly * dt)));
         }
         if (wheel !== 0 || pinch !== 0) {
-          // wheel down / fingers together ⇒ farther; toward the spot under the pointer
+          // wheel down / fingers together ⇒ farther; toward an object near the gesture, else the pivot
           const f = Math.exp(wheel * 0.0012 - pinch);
-          const spot = this.zoomSpot(f, pv, offset, zoomX, zoomY, viewportW, viewportH, fovRad);
-          this.zoomToward(pv, offset, spot.point, f, spot.minKm);
+          const to = this.zoomPoint(f, pv);
+          this.zoomToward(pv, offset, to.point, f, to.minKm);
         }
         // Roll with Q/E in orbit mode
         const roll = (input.down('KeyQ') ? 1 : 0) - (input.down('KeyE') ? 1 : 0);
@@ -1139,6 +1130,7 @@ export class CameraController {
       this.speed = 0;
       this.autopilot = null;
     }
+    void viewportW; void viewportH; void fovRad;
   }
 
   /** Move the camera by `deltaKm` and stop it dead (the edge of the universe) */

@@ -13,7 +13,7 @@ export interface Settings {
   distances: boolean;
   /** markers and names far beyond the object looked at fade (0 = off … 1 = strongest) */
   dimByDistance: number;
-  /** the width of the view as a tape measure at the right of the top bar */
+  /** the width of the view as a tape measure just above the target card */
   scaleRuler: boolean;
   galaxies: boolean;
   /** dwarf planets (with their moons) in the planetary system */

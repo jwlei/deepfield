@@ -57,13 +57,9 @@
             <div id="places-menu" class="dropdown-menu" role="listbox" hidden></div>
           </div>
         </div>
-        <div class="topbar-end">
-          <!-- the width of the view, as a tape measure to the scene's scale (Settings › Display) -->
-          <div id="scale-ruler" class="scale-ruler" role="img" hidden></div>
-          <div class="topbar-right">
-            <button id="btn-roam" class="text-btn" data-i18n data-i18n-title title="Free roam: look with the mouse, fly with WASD (V)">Free roam</button>
-            <button id="btn-help" class="icon-btn" data-i18n-title title="Help (F1)">?</button>
-          </div>
+        <div class="topbar-right">
+          <button id="btn-roam" class="text-btn" data-i18n data-i18n-title title="Free roam: look with the mouse, fly with WASD (V)">Free roam</button>
+          <button id="btn-help" class="icon-btn" data-i18n-title title="Help (F1)">?</button>
         </div>
       </header>
 
@@ -152,6 +148,8 @@
         <button id="sf-takeoff" class="sf-btn sf-go" data-i18n-title title="Back up to orbit (I)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c3 2 4.5 5.5 4.5 9.5L12 17l-4.5-4.5C7.5 8.5 9 5 12 3z" /><path d="M9 20h6" /></svg><span data-i18n>Take off</span></button>
       </div>
       <footer id="bottombar">
+        <!-- the width of the view, as a tape measure to the scene's scale (Settings › Display): above the target card -->
+        <div id="scale-ruler" class="scale-ruler" role="img" hidden></div>
         <!-- the selected object's details: grows up from the pill -->
         <aside id="info" class="panel dock-card" hidden>
           <div class="info-head">
