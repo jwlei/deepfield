@@ -1551,8 +1551,7 @@ class App implements UIHost {
   /**
    * A wheel or pinch gesture starts at (x, y), CSS px. Near an object (the selection counts from twice
    * as far), the zoom goes toward it and the camera follows it from the first step in; elsewhere
-   * the camera zooms toward the empty spot under the pointer. Only while orbiting: in free flight
-   * the wheel sets the speed.
+   * it zooms toward the pivot as always. Only while orbiting: in free flight the wheel sets the speed.
    */
   private onZoomStart(x: number, y: number): void {
     const cam = this.camera;
@@ -1578,7 +1577,7 @@ class App implements UIHost {
     const sel = this.selectionHit();
     const selPivot = sel ? this.skyPivot(sel) : null;
     if (sel && selPivot && this.nearOnScreen(selPivot.point, x, y, near * 2)) return skySnap(sel);
-    // then whatever is under the pointer (the body followed is zoomed toward at the spot itself)
+    // then whatever is under the pointer (the body followed is the pivot already)
     const b = this.overlay.pick(x, y, near);
     if (b) return bodySnap(b);
     const hit = this.hitSky(x, y, tol);

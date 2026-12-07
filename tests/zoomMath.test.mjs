@@ -1,31 +1,14 @@
-// Zoom toward a spot (src/camera/zoomMath.ts).
+// Zoom toward a point (src/camera/zoomMath.ts).
 // Run: node --test tests/zoomMath.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Quaternion, Vector3 } from 'three';
-import { clampOutsideSphere, clampToDistance, pointOnPivotPlane, scaleAbout, screenRay } from '../src/camera/zoomMath.ts';
+import { Vector3 } from 'three';
+import { clampOutsideSphere, clampToDistance, scaleAbout } from '../src/camera/zoomMath.ts';
 
 const near = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps * Math.max(1, Math.abs(b)), `${a} ≉ ${b}`);
 const nearV = (a, b, eps = 1e-9) => { near(a.x, b.x, eps); near(a.y, b.y, eps); near(a.z, b.z, eps); };
-const q0 = new Quaternion();
 
-test('the screen centre looks straight ahead; the right edge of a square 90° view is 45° off', () => {
-  nearV(screenRay(50, 50, 100, 100, Math.PI / 2, q0, new Vector3()), new Vector3(0, 0, -1));
-  nearV(screenRay(100, 50, 100, 100, Math.PI / 2, q0, new Vector3()), new Vector3(1, 0, -1).normalize());
-  // screen y runs down
-  assert.ok(screenRay(50, 0, 100, 100, Math.PI / 2, q0, new Vector3()).y > 0);
-});
-
-test('the spot under the pointer lies on the plane through the pivot', () => {
-  const cam = new Vector3(0, 0, 10), pivot = new Vector3(0, 0, 0), fwd = new Vector3(0, 0, -1);
-  const ray = new Vector3(1, 0, -1).normalize();
-  nearV(pointOnPivotPlane(cam, ray, fwd, pivot, new Vector3()), new Vector3(10, 0, 0));
-  // a ray along the plane or behind the camera finds nothing
-  assert.equal(pointOnPivotPlane(cam, new Vector3(1, 0, 0), fwd, pivot, new Vector3()), null);
-  assert.equal(pointOnPivotPlane(cam, ray, fwd, new Vector3(0, 0, 20), new Vector3()), null);
-});
-
-test('zooming about P keeps P under the pointer and the pivot at the centre of the screen', () => {
+test('zooming about P keeps P in place on screen and the pivot at the centre', () => {
   const cam = new Vector3(0, 0, 10), pivot = new Vector3(0, 0, 0), p = new Vector3(10, 0, 0);
   const toP = p.clone().sub(cam).normalize(), toPivot = pivot.clone().sub(cam).normalize();
   scaleAbout(cam, p, 0.5);

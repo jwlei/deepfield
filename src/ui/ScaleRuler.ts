@@ -23,11 +23,10 @@ export function fmtSpan(km: number): string {
 }
 
 /**
- * The scale ruler at the right of the top bar: the width of the view from edge to edge, at the
+ * The scale ruler just above the target card: the width of the view from edge to edge, at the
  * distance being looked at (CameraController.focusDistance), beside a tape measure drawn to the
- * scene's own scale. The tape's zero is at its right end, against the edge of the screen; its
- * ticks spread as you zoom in until each gap splits in two. Updated every frame, so it writes to
- * the DOM only when the view changed.
+ * scene's own scale. The tape's zero is at its right end; its ticks spread as you zoom in until
+ * each gap splits in two. Updated every frame, so it writes to the DOM only when the view changed.
  */
 export class ScaleRuler {
   private readonly label = document.createElement('span');
