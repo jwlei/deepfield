@@ -1549,9 +1549,10 @@ class App implements UIHost {
   }
 
   /**
-   * A wheel or pinch gesture starts at (x, y), CSS px. Near an object (the selection counts from twice
-   * as far), the zoom goes toward it and the camera follows it from the first step in; elsewhere
-   * it zooms toward the pivot as always. Only while orbiting: in free flight the wheel sets the speed.
+   * A wheel or pinch gesture starts at (x, y), CSS px. With something selected and on screen, the zoom
+   * goes toward it wherever the gesture is; with nothing selected, toward an object near the
+   * pointer. The camera follows it from the first step in; otherwise it zooms toward the pivot as
+   * always. Only while orbiting: in free flight the wheel sets the speed.
    */
   private onZoomStart(x: number, y: number): void {
     const cam = this.camera;
@@ -1572,26 +1573,28 @@ class App implements UIHost {
         onTake: () => { this.selectHit(hit); this.ui.showToast(_('Following {name}', { name: p.name })); },
       };
     };
-    // the selection first, from farther away
-    if (this.selected && this.selected !== this.camera.target && this.nearOnScreen(this.selected.position, x, y, near * 2)) return bodySnap(this.selected);
+    // the selection, wherever the gesture is (always the same target: a pinch never slides it away);
+    // off screen, or followed already, the zoom goes toward the pivot
+    if (this.selected) return this.onScreen(this.selected.position) ? bodySnap(this.selected) : null;
     const sel = this.selectionHit();
-    const selPivot = sel ? this.skyPivot(sel) : null;
-    if (sel && selPivot && this.nearOnScreen(selPivot.point, x, y, near * 2)) return skySnap(sel);
-    // then whatever is under the pointer (the body followed is the pivot already)
+    if (sel) {
+      const p = this.skyPivot(sel);
+      const followed = p && this.camera.anchor && this.camera.anchor.position.distanceTo(p.point) < p.radius;
+      return p && !followed && this.onScreen(p.point) ? skySnap(sel) : null;
+    }
+    // nothing selected: an object under the pointer (the body followed is the pivot already)
     const b = this.overlay.pick(x, y, near);
     if (b) return bodySnap(b);
     const hit = this.hitSky(x, y, tol);
     return hit ? skySnap(hit) : null;
   }
 
-  /** `true` when a point of the current frame (km) is drawn within `px` of screen point (x, y) */
-  private nearOnScreen(point: Vector3, x: number, y: number, px: number): boolean {
-    const eng = this.engine;
-    const v = this.nearV.copy(point).sub(this.camera.position).project(eng.camera);
-    if (!(v.z > -1 && v.z < 1)) return false;
-    return Math.hypot((v.x * 0.5 + 0.5) * eng.width - x, (-v.y * 0.5 + 0.5) * eng.height - y) <= px;
+  /** `true` when a point of the current frame (km) is in front of the camera and within the view */
+  private onScreen(point: Vector3): boolean {
+    const v = this.screenV.copy(point).sub(this.camera.position).project(this.engine.camera);
+    return v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
   }
-  private readonly nearV = new Vector3();
+  private readonly screenV = new Vector3();
 
   /* ---------------- Missions ---------------- */
   launchMission(plan: MissionPlan, follow: boolean, fitSeconds: number): ActiveMission {

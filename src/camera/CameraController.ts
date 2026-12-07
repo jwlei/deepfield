@@ -253,6 +253,11 @@ export class CameraController {
   private shift: { of: CelestialBody | OrbitAnchor; offset: Vector3 } | null = null;
   /** what the wheel / pinch gesture in progress zooms toward (set by the app as it starts) */
   zoomSnap: ZoomSnap | null = null;
+  /**
+   * Wheel zoom still to apply (ln of the distance factor): a notch is eased in over about a tenth of
+   * a second instead of moving the camera 12 % in one frame. A pinch follows the fingers directly.
+   */
+  private wheelZoom = 0;
   /** where the visitor stands while landing / landed (see `land`) */
   surface: SurfaceStand | null = null;
   /** walking speed on the ground (km/s), for the HUD */
@@ -759,6 +764,7 @@ export class CameraController {
     this.autoDolly = 0;
     this.zoomSnap = null;
     this.shift = null;
+    this.wheelZoom = 0;
     this.mode = 'free';
     this.target = null;
     this.anchor = null;
@@ -782,6 +788,7 @@ export class CameraController {
     this.mode = mode;
     this.autoOrbit = 0;
     this.autoDolly = 0;
+    this.wheelZoom = 0;
     if (mode === 'orbit') {
       this.shift = null;
       if (this.target) {
@@ -814,6 +821,7 @@ export class CameraController {
       // a flight ends any off-centre pivot: it arrives at the centre of what it flies to
       this.shift = null;
       this.zoomSnap = null;
+      this.wheelZoom = 0;
       const ap = this.autopilot;
       ap.t += dt;
       const s = smoothstep(ap.t / ap.duration);
@@ -1015,9 +1023,13 @@ export class CameraController {
         if (this.autoDolly !== 0 && dx === 0 && dy === 0) {
           offset.setLength(Math.max(tgt.radius * 1.3, offset.length() * Math.exp(this.autoDolly * dt)));
         }
-        if (wheel !== 0 || pinch !== 0) {
-          // wheel down / fingers together ⇒ farther; toward an object near the gesture, else the pivot
-          const f = Math.exp(wheel * 0.0012 - pinch);
+        // wheel down / fingers together ⇒ farther; toward the target of the gesture, else the pivot
+        this.wheelZoom += wheel * 0.0012;
+        let lnZoom = this.wheelZoom * (1 - Math.exp(-dt * 25));
+        if (Math.abs(this.wheelZoom - lnZoom) < 1e-4) lnZoom = this.wheelZoom;
+        this.wheelZoom -= lnZoom;
+        if (lnZoom !== 0 || pinch !== 0) {
+          const f = Math.exp(lnZoom - pinch);
           const to = this.zoomPoint(f, pv);
           this.zoomToward(pv, offset, to.point, f, to.minKm);
         }

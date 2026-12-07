@@ -3,9 +3,12 @@ import { inUnit, tapeStep } from './viewScale';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
-/** the tape's length and the closest its ticks may get (CSS px) */
+/** the tape's length (CSS px; on phones a share of the screen's width) and the closest its ticks may get */
 const TAPE_PX = 104;
+const PHONE_TAPE_SHARE = 0.6;
 const TICK_MIN_PX = 6;
+/** the phone layout's breakpoint (style.css) */
+const phone = window.matchMedia('(max-width: 700px)');
 
 /** two significant figures in the UI language; one formatter per language, as building one per call costs more than the formatting */
 const twoFigures = new Map<string, Intl.NumberFormat>();
@@ -30,6 +33,8 @@ export function fmtSpan(km: number): string {
  */
 export class ScaleRuler {
   private readonly label = document.createElement('span');
+  private readonly svg: SVGSVGElement;
+  private tapePx = 0;
   private readonly minor: SVGPathElement;
   private readonly major: SVGPathElement;
   /** the view last drawn: a still view costs one comparison a frame */
@@ -38,10 +43,8 @@ export class ScaleRuler {
   private lastKey = '';
 
   constructor(private readonly el: HTMLElement) {
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('width', String(TAPE_PX + 1));
+    const svg = (this.svg = document.createElementNS(SVG, 'svg'));
     svg.setAttribute('height', '10');
-    svg.setAttribute('viewBox', `0 0 ${TAPE_PX + 1} 10`);
     svg.setAttribute('aria-hidden', 'true');
     this.minor = document.createElementNS(SVG, 'path');
     this.major = document.createElementNS(SVG, 'path');
@@ -59,6 +62,13 @@ export class ScaleRuler {
     if (spanKm === this.lastSpan && widthPx === this.lastWidth) return;
     this.lastSpan = spanKm;
     this.lastWidth = widthPx;
+    const tape = phone.matches ? Math.round(widthPx * PHONE_TAPE_SHARE) : TAPE_PX;
+    if (tape !== this.tapePx) {
+      this.tapePx = tape;
+      this.svg.setAttribute('width', String(tape + 1));
+      this.svg.setAttribute('viewBox', `0 0 ${tape + 1} 10`);
+      this.lastKey = '';
+    }
 
     // the ticks count in the label's unit: kilometres on a kilometre scale, never slivers of an AU
     const step = tapeStep(spanKm, widthPx, TICK_MIN_PX);
@@ -70,8 +80,8 @@ export class ScaleRuler {
     // majors on round values: every 5th tick of a 1- or 2-step (5, 10), every 2nd of a 5-step (10)
     const lead = Math.round(step.value / Math.pow(10, Math.floor(Math.log10(step.value))));
     const every = lead === 5 ? 2 : 5;
-    let dMinor = '', dMajor = `M0 9.5h${TAPE_PX + 1}`;
-    for (let i = 0, x = TAPE_PX + 0.5; x >= 0; i++, x = TAPE_PX + 0.5 - i * stepPx) {
+    let dMinor = '', dMajor = `M0 9.5h${tape + 1}`;
+    for (let i = 0, x = tape + 0.5; x >= 0; i++, x = tape + 0.5 - i * stepPx) {
       const xs = x.toFixed(1);
       if (i % every === 0) dMajor += `M${xs} 9.5V2`;
       else dMinor += `M${xs} 9.5V6`;
