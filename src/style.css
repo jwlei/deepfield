@@ -187,6 +187,22 @@ input[type=range] { width: 120px; accent-color: var(--accent); }
 .brand-name { font-size: 11px; font-weight: 500; letter-spacing: 0.2em; white-space: nowrap; line-height: 1; color: var(--text); }
 .brand-sub { color: var(--text-3); font-size: 11px; letter-spacing: 0.04em; white-space: nowrap; line-height: 1; }
 .brand-sub::before { content: '·'; margin-right: 12px; color: var(--border-strong); }
+/*
+ * The right end of the top bar: the scale ruler (Settings › Display), then the tool strip. The ruler
+ * is a fixed box, so its number changing every frame never moves the search field; mono for the value.
+ */
+.topbar-end { display: flex; align-items: center; gap: 14px; }
+.scale-ruler {
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: none;
+  width: 180px; height: 18px; overflow: hidden; contain: layout paint;
+  font-family: var(--mono); font-size: 10.5px; line-height: 1; white-space: nowrap; color: var(--text-2);
+}
+.scale-ruler[hidden] { display: none; }
+.scale-ruler svg { flex: none; fill: none; stroke: var(--text-3); stroke-width: 1; }
+.scale-ruler .sr-major { stroke: var(--text-2); }
+/* Re-centre: under the right end of the top bar while the pivot sits off the centre of what is followed */
+.recenter-btn { position: absolute; top: 62px; right: 16px; z-index: 3; height: 30px; padding: 0 12px; white-space: nowrap; }
+.recenter-btn[hidden] { display: none; }
 @media (max-width: 1180px) {
   .brand-sub { display: none; }
 }
@@ -864,6 +880,9 @@ body.scene-dim #info.dock-card, body.scene-dim .info-pill, body.scene-dim .ss-it
   .brand-name { display: block; font-size: 10.5px; color: var(--text-3); }
   .brand-sub { display: block; font-size: 16px; font-weight: 700; letter-spacing: 0; color: var(--text); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
   .brand-sub::before { content: none; }
+  /* the ruler stays at the top right, over the scene; Re-centre below it, a finger's size */
+  .scale-ruler { text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
+  .recenter-btn { top: calc(66px + env(safe-area-inset-top)); height: 40px; background: var(--glass); }
 
   /* the tab bar: the scene shows through, blurred and a little darker */
   .tabbar {
