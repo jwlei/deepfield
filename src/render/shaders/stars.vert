@@ -1,5 +1,4 @@
 #include <common>
-#include <logdepthbuf_pars_vertex>
 // Catalogue stars: `position` is the star's J2000 location in parsecs (scene frame, relative to the Sun).
 attribute vec3 velocity;   // space velocity, 0.1 km/s
 attribute float absMag;
@@ -69,5 +68,5 @@ void main() {
   vPoint = gl_PointSize;
   vColor = color;
   vAlpha = alpha;
-  #include <logdepthbuf_vertex>
+  pointLogDepth(); // logdepth_point.glsl
 }

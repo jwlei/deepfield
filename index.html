@@ -57,11 +57,18 @@
             <div id="places-menu" class="dropdown-menu" role="listbox" hidden></div>
           </div>
         </div>
-        <div class="topbar-right">
-          <button id="btn-roam" class="text-btn" data-i18n data-i18n-title title="Free roam: look with the mouse, fly with WASD (V)">Free roam</button>
-          <button id="btn-help" class="icon-btn" data-i18n-title title="Help (F1)">?</button>
+        <div class="topbar-end">
+          <!-- the width of the view, as a tape measure to the scene's scale (Settings › Display) -->
+          <div id="scale-ruler" class="scale-ruler" role="img" hidden></div>
+          <div class="topbar-right">
+            <button id="btn-roam" class="text-btn" data-i18n data-i18n-title title="Free roam: look with the mouse, fly with WASD (V)">Free roam</button>
+            <button id="btn-help" class="icon-btn" data-i18n-title title="Help (F1)">?</button>
+          </div>
         </div>
       </header>
+
+      <!-- after a zoom toward a spot beside what is followed: turn back onto its centre -->
+      <button id="btn-recenter" type="button" class="recenter-btn" hidden></button>
 
 
       <!-- Right edge: the stars and planets of the current system as small icons -->

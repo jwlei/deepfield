@@ -24,6 +24,7 @@ import { farKey, type FarRef } from '../galaxy/FarClusters';
 import { TYPE_BY_CODE } from '../galaxy/galaxies';
 import { catalogIndexOf, type StarId } from '../core/Universe';
 import { GRAPHICS_PRESET_ORDER, GRAPHICS_PRESETS, matchPreset, type GraphicsPreset, type Settings } from './Settings';
+import { ScaleRuler } from './ScaleRuler';
 import {
   fmtDeg, fmtDistance, fmtSolarMass, fmtDuration, fmtLightYears, fmtMass, fmtRadius, fmtScaleDistance, fmtSci, fmtSpeed, fmtTemp, TYPE_LABELS, typeLabel,
 } from './format';
@@ -190,6 +191,11 @@ const SETTING_DEFS: SettingDef[] = [
   { key: 'starNames', label: 'Star names', kind: 'bool' },
   { key: 'galaxyNames', label: 'Galaxy names', kind: 'bool' },
   { key: 'distances', label: 'Distances in labels', kind: 'bool' },
+  {
+    key: 'dimByDistance', label: 'Dim markers and names beyond the object in view', kind: 'range', min: 0, max: 1, step: 0.05,
+    format: (v) => (v === 0 ? _('Off') : `${Math.round(v * 100)}%`),
+  },
+  { key: 'scaleRuler', label: 'Scale ruler (width of the view)', kind: 'bool' },
   { key: 'eclipticGrid', label: 'Ecliptic grid', kind: 'bool' },
   { key: 'equatorialGrid', label: 'Equatorial grid', kind: 'bool' },
   { key: 'dwarfs', label: 'Dwarf planets', kind: 'bool' },
@@ -274,6 +280,8 @@ export class UI {
   private readonly euvBtn = $<HTMLButtonElement>('info-euv');
   private readonly coreBtn = $<HTMLButtonElement>('info-core');
   private readonly brandSub = $('brand-sub');
+  private readonly scaleRuler = new ScaleRuler($('scale-ruler'));
+  private readonly recenterBtn = $<HTMLButtonElement>('btn-recenter');
   private readonly pauseBtn = $<HTMLButtonElement>('t-pause');
   private readonly roamBtn = $<HTMLButtonElement>('btn-roam');
   private readonly placesBtn = $<HTMLButtonElement>('btn-places');
@@ -296,6 +304,7 @@ export class UI {
     this.buildSettings();
     this.buildPlaces();
     this.roamBtn.addEventListener('click', () => host.toggleFreeRoam());
+    this.recenterBtn.addEventListener('click', () => host.camera.recenter());
     $('btn-help').addEventListener('click', () => this.toggleHelp());
     $('help-close').addEventListener('click', () => this.toggleHelp(false));
     this.help.addEventListener('click', (e) => { if (e.target === this.help) this.toggleHelp(false); });
@@ -327,6 +336,8 @@ export class UI {
 
   /* ---------------- Phones: tab bar and sheets ---------------- */
   private readonly phoneMq = window.matchMedia('(max-width: 700px)');
+  /** a phone menu covers the scene, dimmed and blurred behind it: the app draws it at a lower rate */
+  sceneDimmed = false;
   private readonly uiEl = $('ui');
   private readonly tabbar = $('tabbar');
   private readonly searchSheet = $('sheet-search');
@@ -453,7 +464,8 @@ export class UI {
     });
     this.uiEl.classList.toggle('sheet-open', cur !== 'explore');
     // menus you read (not Time, where the scene is what you watch) blur and dim the scene behind them
-    document.body.classList.toggle('scene-dim', this.phoneMq.matches && (cur === 'search' || cur === 'missions' || cur === 'more'));
+    this.sceneDimmed = this.phoneMq.matches && (cur === 'search' || cur === 'missions' || cur === 'more');
+    document.body.classList.toggle('scene-dim', this.sceneDimmed);
   }
 
   /** the search field lives in the top bar on wide screens and in the search sheet on phones */
@@ -1355,6 +1367,22 @@ export class UI {
     for (const [p, b] of this.presetButtons) b.classList.toggle('active', p === active);
   }
 
+  /**
+   * The scale ruler, every frame: `spanKm` is the width of the view at the distance being looked at
+   * (null on foot), `widthPx` the scene's width in CSS px.
+   */
+  updateScale(spanKm: number | null, widthPx: number): void {
+    this.scaleRuler.update(this.host.settings.scaleRuler, spanKm, widthPx);
+    // Re-centre shows while a zoom toward a spot has moved the pivot off the centre of what is followed
+    const cam = this.host.camera;
+    const off = cam.offCentre;
+    if (this.recenterBtn.hidden === off) this.recenterBtn.hidden = !off;
+    if (off) {
+      const label = _('Re-centre on {name}', { name: cam.target?.name ?? cam.anchor?.name ?? '' });
+      if (this.recenterBtn.textContent !== label) this.recenterBtn.textContent = label;
+    }
+  }
+
   /** Reflect programmatic setting changes (hotkeys) into the panel */
   syncSettings(): void {
     this.syncPreset();
@@ -1490,7 +1518,8 @@ export class UI {
     this.missionPanel.update(now);
     this.systemStrip.update(now);
 
-    const pointSel = this.host.selectedGalaxy !== null || this.host.selectedLandmark !== null || this.host.selectedFar !== null;
+    // a star of another system, a galaxy, a nebula: followed as a fixed point
+    const pointSel = (this.host.selectedStar !== null && this.host.selectedStar !== this.host.universe.current.starId) || this.host.selectedGalaxy !== null || this.host.selectedLandmark !== null || this.host.selectedFar !== null;
     this.followBtn.classList.toggle('active', camera.mode === 'orbit' && (selected ? camera.target === selected : pointSel && camera.anchor !== null));
     this.followBtn.disabled = !selected && !pointSel;
     const landed = this.host.landedOn;

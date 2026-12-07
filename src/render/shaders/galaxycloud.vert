@@ -1,5 +1,4 @@
 #include <common>
-#include <logdepthbuf_pars_vertex>
 // Far-tier galaxy point cloud. `position` is galaxy-local (pc); each point is an unresolved
 // blob of stars with radius uBlobRadius (pc). Surface brightness is kept distance-independent.
 attribute vec3 color;
@@ -47,5 +46,5 @@ void main() {
   gl_PointSize = px * uPixelRatio;
   vColor = col;
   vAlpha = min(a, 1.0);
-  #include <logdepthbuf_vertex>
+  pointLogDepth(); // logdepth_point.glsl
 }

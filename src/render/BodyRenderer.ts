@@ -149,6 +149,24 @@ function ringGeometry(inner: number, outer: number): RingGeometry {
   return g;
 }
 
+/**
+ * The unit sphere every globe, cloud deck and atmosphere shell is drawn with, at three levels of
+ * detail chosen by its radius on screen (CSS px). A polygon of n segments strays from the true circle
+ * by r · (1 − cos(π / n)): at most 0.08 px (low) and 0.12 px (mid) up to each level's largest size,
+ * what the finest level strays on a 400 px globe. A globe a few pixels across used to cost the
+ * finest level's 12 500 vertices.
+ */
+export class SphereLods {
+  private readonly low = new SphereGeometry(1, 32, 24);
+  private readonly mid = new SphereGeometry(1, 64, 48);
+  private readonly high = new SphereGeometry(1, 128, 96);
+
+  /** @param radiusPx apparent radius; a bumpy body's shape comes from its vertices, so pass it ×4 */
+  pick(radiusPx: number): SphereGeometry {
+    return radiusPx < 16 ? this.low : radiusPx < 96 ? this.mid : this.high;
+  }
+}
+
 export class BodyView {
   readonly body: CelestialBody;
   readonly group = new Group();
@@ -216,7 +234,8 @@ export class BodyView {
 
   private lit: Uniforms[] = [];
 
-  constructor(body: CelestialBody, sphereGeo: SphereGeometry, starRadius: number, private readonly maxAnisotropy = 1) {
+  constructor(body: CelestialBody, private readonly spheres: SphereLods, starRadius: number, private readonly maxAnisotropy = 1) {
+    const sphereGeo = spheres.pick(Infinity);
     this.body = body;
     const d = body.data;
     const a = d.appearance;
@@ -764,6 +783,14 @@ export class BodyView {
     if (p) t.setHorizon(_v3.copy(this.body.position).sub(this.relPos).distanceTo(p.position), p.equatorialRadius);
   }
 
+  /** The sphere detail the body's size on screen needs (SphereLods), for globe, clouds and atmosphere */
+  private pickSphere(): void {
+    const geo = this.spheres.pick(this.apparentRadiusPx * (this.irregular > 0 ? 4 : 1));
+    if (this.surface && this.surface.geometry !== geo) this.surface.geometry = geo;
+    if (this.clouds && this.clouds.geometry !== geo) this.clouds.geometry = geo;
+    if (this.atmosphere && this.atmosphere.geometry !== geo) this.atmosphere.geometry = geo;
+  }
+
   update(
     camPos: Vector3, camQuat: Quaternion, camera: Camera, viewportH: number, fovRad: number,
     sunPos: Vector3, sunRadius: number, sunColor: Vector3, time: number, settings: RenderSettings,
@@ -783,6 +810,7 @@ export class BodyView {
     }
     const pxPerRad = viewportH / 2 / Math.tan(fovRad / 2);
     this.apparentRadiusPx = (b.radius / Math.max(dist, 1e-6)) * pxPerRad;
+    this.pickSphere();
 
     // Hide mesh when sub-pixel (the point layer draws it), keep for the star always
     this.meshVisible = this.apparentRadiusPx > 0.35 || b.data.type === 'star' || b.data.type === 'pulsar';
@@ -1019,7 +1047,7 @@ export class BodyView {
 export class BodyRenderer {
   readonly views: BodyView[] = [];
   readonly byId = new Map<string, BodyView>();
-  private sphereGeo = new SphereGeometry(1, 128, 96);
+  private readonly spheres = new SphereLods();
   /** lights for the PBR spacecraft models (procedural shaders ignore them) */
   private readonly sunLight = new DirectionalLight(0xffffff, 2.2);
   private readonly fillLight = new AmbientLight(0x6688bb, 0.25);
@@ -1077,7 +1105,7 @@ export class BodyRenderer {
   onViewsAdded: (() => void) | null = null;
 
   private buildView(b: CelestialBody): BodyView {
-    const v = new BodyView(b, this.sphereGeo, this.starRadius, this.maxAnisotropy);
+    const v = new BodyView(b, this.spheres, this.starRadius, this.maxAnisotropy);
     v.addTo(this.scene);
     this.views.push(v);
     this.byId.set(b.id, v);
@@ -1114,7 +1142,7 @@ export class BodyRenderer {
   /** Add a view for a body created at runtime (mission vehicles). */
   addBody(b: CelestialBody, system: StarSystem): BodyView {
     this.removeBody(b.id);
-    const v = new BodyView(b, this.sphereGeo, system.star.radius, this.maxAnisotropy);
+    const v = new BodyView(b, this.spheres, system.star.radius, this.maxAnisotropy);
     v.addTo(this.scene);
     v.computeOccluders();
     this.views.push(v);

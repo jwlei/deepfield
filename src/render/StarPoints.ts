@@ -2,7 +2,9 @@ import {
   AdditiveBlending, BufferAttribute, BufferGeometry, Points, Scene, ShaderMaterial, Vector3, Vector4, type PerspectiveCamera,
 } from 'three';
 import { PARSEC_KM, SKY_RADIUS_KM } from '../core/constants';
-import type { StarCatalog, TierAttributes } from '../data/StarCatalog';
+import type { CatalogTier, StarCatalog, TierAttributes } from '../data/StarCatalog';
+import { CHUNK, chunkVisible } from '../data/starChunks';
+import { hexToRgb } from '../data/colouredDwarfs';
 import { bvToRgb } from '../astro/stellar';
 import { Shaders } from './shaders';
 import { STAR_SHARED_UNIFORMS } from './starTrail';
@@ -47,14 +49,38 @@ const _proj = new Vector3();
  * shows parallax as the camera travels between systems. Brightness follows the real
  * distance-dependent apparent magnitude; the current system's star is hidden (it is a mesh).
  */
-/** stars per upload slice of a background tier */
-const TIER_SLICE = 300_000;
+/** culling chunks per draw object of a background tier: about 300 000 stars, uploaded one object a frame */
+const SLICE_CHUNKS = 36;
+
+/**
+ * One draw object of a background tier: the chunks [c0, c1) of the tier's culling order
+ * (starChunks.ts), drawn as one group per run of chunks that can show a star from here
+ */
+interface TierSlice {
+  readonly points: Points;
+  readonly tier: CatalogTier;
+  /** the tier's chunk order (slot → the tier's own index of the star) and chunk records */
+  readonly order: Uint32Array;
+  readonly chunks: Float32Array;
+  readonly c0: number;
+  readonly c1: number;
+  /** per chunk, whether it is drawn now */
+  readonly shown: Uint8Array;
+}
+
+/** an uploaded attribute's array, dropped: the GPU has the data (StarPoints.contextLost brings it back) */
+const DROPPED = new Float32Array(0);
+function dropArray(this: BufferAttribute): void {
+  this.array = DROPPED;
+}
 
 export class StarPoints {
   /** the core catalogue */
   readonly points: Points;
-  /** the background-loaded tiers, one draw each */
-  private readonly tierPoints: Points[] = [];
+  /** the background-loaded tiers, in slices of culling chunks */
+  private readonly tierSlices: TierSlice[] = [];
+  /** slices of landed tiers still to make, one per update */
+  private readonly pendingSlices: Array<() => void> = [];
   private tiersVisible = true;
   private visible = true;
   readonly namedStars: NamedStarScreen[] = [];
@@ -105,35 +131,27 @@ export class StarPoints {
 
     this.points = this.makePoints(0, catalog.core);
     catalog.onTier((t, attrs) => {
-      // a tier goes to the GPU in slices, one per frame: two million stars' attributes uploaded in
-      // one go hold a frame for 50 ms or more
-      let k = 0;
-      const slice = (): void => {
-        const n = Math.min(TIER_SLICE, t.count - k);
-        const pts = this.makePoints(t.first + k, n, { colors: attrs.colors.subarray(k * 3, (k + n) * 3), indices: attrs.indices.subarray(k, k + n) });
-        pts.visible = this.visible && this.tiersVisible;
-        this.tierPoints.push(pts);
-        k += n;
-        if (k < t.count) requestAnimationFrame(slice);
-      };
-      slice();
+      // a tier goes to the GPU in slices, one per drawn frame (update): two million stars' attributes
+      // uploaded in one go hold a frame for 50 ms or more. Per drawn frame, not per display frame:
+      // while the app draws fewer frames (framePacing.ts) slices would pile up into one upload.
+      for (let c0 = 0, chunks = Math.ceil(t.count / CHUNK); c0 < chunks; c0 += SLICE_CHUNKS) {
+        const c1 = Math.min(chunks, c0 + SLICE_CHUNKS);
+        this.pendingSlices.push(() => this.addSlice(t, attrs, c0, c1));
+      }
     });
   }
 
-  /** One draw over catalogue indices [first, first + n) */
-  private makePoints(first: number, n: number, attrs?: TierAttributes): Points {
+  /** The core catalogue: one draw over catalogue indices [first, first + n), in the catalogue's order */
+  private makePoints(first: number, n: number): Points {
     const c = this.catalog;
-    // a tier arrives with its colours and indices already computed (worker); the core does them here
-    const col = attrs?.colors ?? new Float32Array(n * 3);
-    const idx = attrs?.indices ?? new Float32Array(n);
-    if (!attrs) {
-      for (let k = 0; k < n; k++) {
-        const [r, g, b] = bvToRgb(c.bvs[first + k]);
-        col[k * 3] = r;
-        col[k * 3 + 1] = g;
-        col[k * 3 + 2] = b;
-        idx[k] = first + k;
-      }
+    const col = new Float32Array(n * 3);
+    const idx = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const [r, g, b] = bvToRgb(c.bvs[first + k]);
+      col[k * 3] = r;
+      col[k * 3 + 1] = g;
+      col[k * 3 + 2] = b;
+      idx[k] = first + k;
     }
     const geo = presetBounds(new BufferGeometry());
     geo.setAttribute('position', new BufferAttribute(c.positions.subarray(first * 3, (first + n) * 3), 3));
@@ -141,17 +159,95 @@ export class StarPoints {
     geo.setAttribute('absMag', new BufferAttribute(c.absMags.subarray(first, first + n), 1));
     geo.setAttribute('color', new BufferAttribute(col, 3));
     geo.setAttribute('starIndex', new BufferAttribute(idx, 1));
-    const pts = new Points(geo, this.mat);
+    return this.addPoints(geo, this.mat);
+  }
+
+  private addPoints(geo: BufferGeometry, mat: ShaderMaterial | ShaderMaterial[]): Points {
+    const pts = new Points(geo, mat);
     pts.frustumCulled = false;
     pts.renderOrder = -10;
     this.scene.add(pts);
     return pts;
   }
 
+  /**
+   * The chunks [c0, c1) of a landed tier as one draw object. Its arrays are the worker's, in chunk
+   * order; once on the GPU they are dropped (the catalogue keeps its own copy, in file order).
+   */
+  private addSlice(tier: CatalogTier, a: TierAttributes, c0: number, c1: number): void {
+    const s0 = c0 * CHUNK, s1 = Math.min(tier.count, c1 * CHUNK);
+    const geo = presetBounds(new BufferGeometry());
+    geo.setAttribute('position', new BufferAttribute(a.positions.subarray(s0 * 3, s1 * 3), 3).onUpload(dropArray));
+    geo.setAttribute('velocity', new BufferAttribute(a.velocities.subarray(s0 * 3, s1 * 3), 3).onUpload(dropArray));
+    geo.setAttribute('absMag', new BufferAttribute(a.absMags.subarray(s0, s1), 1).onUpload(dropArray));
+    geo.setAttribute('color', new BufferAttribute(a.colors.subarray(s0 * 3, s1 * 3), 3).onUpload(dropArray));
+    geo.setAttribute('starIndex', new BufferAttribute(a.indices.subarray(s0, s1), 1).onUpload(dropArray));
+    // an array of one material: the geometry's groups are what is drawn, one draw call each
+    const points = this.addPoints(geo, [this.mat]);
+    points.visible = this.visible && this.tiersVisible;
+    const slice: TierSlice = { points, tier, order: a.order, chunks: a.chunks, c0, c1, shown: new Uint8Array(c1 - c0) };
+    this.tierSlices.push(slice);
+    this.cull(slice);
+  }
+
+  /**
+   * Draw only the chunks that can hold a star bright enough to see from the camera (starChunks.ts);
+   * the shader would drop every star of the others anyway, after running each of them
+   */
+  private cull(s: TierSlice): void {
+    const cam = this.camPc, drift = this.catalog.drift, limit = this.mat.uniforms.uMagLimit.value as number;
+    let changed = false;
+    for (let c = s.c0; c < s.c1; c++) {
+      const on = chunkVisible(s.chunks, c, cam.x, cam.y, cam.z, drift, limit) ? 1 : 0;
+      if (s.shown[c - s.c0] !== on) { s.shown[c - s.c0] = on; changed = true; }
+    }
+    if (!changed) return;
+    // one group per run of drawn chunks; groups count vertices from the slice's first star
+    const geo = s.points.geometry;
+    geo.clearGroups();
+    const slot = (c: number): number => Math.min(s.tier.count, c * CHUNK) - s.c0 * CHUNK;
+    for (let c = s.c0; c < s.c1;) {
+      if (!s.shown[c - s.c0]) { c++; continue; }
+      const start = c;
+      while (c < s.c1 && s.shown[c - s.c0]) c++;
+      geo.addGroup(slot(start), slot(c) - slot(start), 0);
+    }
+  }
+
+  /**
+   * The GL context is lost: when it is restored, three uploads every attribute again from its array.
+   * Gather the dropped ones back from the catalogue, in the tier's chunk order.
+   */
+  contextLost(): void {
+    const c = this.catalog;
+    for (const s of this.tierSlices) {
+      const attr = (name: string): BufferAttribute => s.points.geometry.getAttribute(name) as BufferAttribute;
+      if (attr('position').array !== DROPPED) continue;
+      const s0 = s.c0 * CHUNK, n = attr('absMag').count;
+      const pos = new Float32Array(n * 3), vel = new Int16Array(n * 3), abs = new Float32Array(n), col = new Float32Array(n * 3), idx = new Float32Array(n);
+      for (let k = 0; k < n; k++) {
+        const i = s.tier.first + s.order[s0 + k];
+        for (let a = 0; a < 3; a++) {
+          pos[k * 3 + a] = c.positions[i * 3 + a];
+          vel[k * 3 + a] = c.velocities[i * 3 + a];
+        }
+        abs[k] = c.absMags[i];
+        const dwarf = c.colouredDwarf(i);
+        col.set(dwarf ? hexToRgb(dwarf.hex) : bvToRgb(c.bvs[i]), k * 3);
+        idx[k] = i;
+      }
+      attr('position').array = pos;
+      attr('velocity').array = vel;
+      attr('absMag').array = abs;
+      attr('color').array = col;
+      attr('starIndex').array = idx;
+    }
+  }
+
   /** Show / hide the background-loaded tiers (they stay in memory) */
   setTiersVisible(v: boolean): void {
     this.tiersVisible = v;
-    for (const p of this.tierPoints) p.visible = this.visible && v;
+    for (const s of this.tierSlices) s.points.visible = this.visible && v;
   }
 
   setPixelRatio(pr: number): void {
@@ -167,7 +263,7 @@ export class StarPoints {
   setVisible(v: boolean): void {
     this.visible = v;
     this.points.visible = v;
-    for (const p of this.tierPoints) p.visible = v && this.tiersVisible;
+    for (const s of this.tierSlices) s.points.visible = v && this.tiersVisible;
   }
 
   /** Apparent magnitude of star i as seen from the current camera position */
@@ -190,6 +286,8 @@ export class StarPoints {
     this.mat.uniforms.uCamPc.value.copy(camPc);
     this.mat.uniforms.uDrift.value = this.catalog.drift;
     this.mat.uniforms.uHideIndex.value = hideIndex;
+    this.pendingSlices.shift()?.();
+    if (this.visible && this.tiersVisible) for (const s of this.tierSlices) this.cull(s);
 
     // Named-star label candidates (bright from here)
     this.namedStars.length = 0;

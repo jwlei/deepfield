@@ -5,6 +5,7 @@ import type { NamedStarScreen } from './StarPoints';
 import type { LandmarkScreen } from './LandmarkSprites';
 import { AU_KM } from '../core/constants';
 import { fmtScaleDistance } from '../ui/format';
+import { distanceFade } from './distanceFade';
 
 export interface StarSelectionScreen {
   name: string;
@@ -106,6 +107,10 @@ export class Overlay {
   showStarNames = false;
   /** append the camera distance to labels: "Mars · 1.2 AU", "Sirius · 8.6 ly" */
   showDistances = false;
+  /** distance dimming (0 = off … 1): markers and names far beyond the focus fade, see distanceFade */
+  dimStrength = 0;
+  /** camera distance (km) of what is being looked at, set each frame (0: none, nothing dims) */
+  focusKm = 0;
   /** labels drawn in the last frame (for click / hover hit-testing) */
   private readonly labelHits: LabelHit[] = [];
   /** star names that won a spot last frame: they keep priority so declutter does not flicker */
@@ -262,7 +267,7 @@ export class Overlay {
         ctx.fillStyle = s.index === 0 ? 'rgba(255, 225, 160, 0.85)'
           : s.index < 0 ? (this.highlightProcedural ? `rgba(120, 255, 160, ${0.85 * fade})` : `rgba(195, 208, 235, ${0.7 * fade})`)
           : `rgba(205, 215, 235, ${0.75 * fade})`;
-        ctx.globalAlpha = s.alpha ?? 1;
+        ctx.globalAlpha = (s.alpha ?? 1) * this.fade(s.distKm);
         if (s.landmark) {
           // the star itself is invisible from here: give the label a small ring to point at
           ctx.strokeStyle = s.index === 0 ? 'rgba(255, 225, 160, 0.85)' : 'rgba(205, 215, 235, 0.7)';
@@ -292,7 +297,9 @@ export class Overlay {
         if (x < 0 || x > W || y < 0 || y > H) continue;
         ctx.fillStyle = 'rgba(215, 190, 255, 0.6)';
         const glabel = this.withDist(s.name, s.distKm);
+        ctx.globalAlpha = this.fade(s.distKm);
         ctx.fillText(glabel, x + 7, y + 9);
+        ctx.globalAlpha = 1;
         this.labelHits.push({ kind: 'galaxy', index: s.index, name: s.name, x: x + 7, y: y + 2, w: ctx.measureText(glabel).width, h: 14 });
       }
       ctx.font = '500 12px Lato, "Segoe UI", sans-serif';
@@ -313,9 +320,10 @@ export class Overlay {
         const r = Math.min(Math.max(6, s.radiusPx), Math.max(W, H));
         if (r > H * 0.6) continue; // we're inside / on top of it
         const color = LANDMARK_COLORS[s.kind] ?? 'white';
+        const k = this.fade(s.distKm);
         if (this.showMarkers) {
           ctx.strokeStyle = color;
-          ctx.globalAlpha = s.undiscovered ? 0.5 : 0.75;
+          ctx.globalAlpha = (s.undiscovered ? 0.5 : 0.75) * k;
           ctx.lineWidth = 1;
           // undiscovered generated objects: a sparse dotted ring, until the visitor has been there
           ctx.setLineDash(s.undiscovered ? [1, 4] : s.kind === 'star' || s.kind === 'pulsar' ? [] : [3, 3]);
@@ -337,7 +345,7 @@ export class Overlay {
           taken.push({ x: lx, y: ly, w });
           this.labelHits.push({ kind: 'landmark', index: s.index, name: s.name, x: lx, y: ly - 7, w, h: 14 });
           ctx.fillStyle = color;
-          if (s.undiscovered) ctx.globalAlpha = 0.7;
+          ctx.globalAlpha = (s.undiscovered ? 0.7 : 1) * k;
           ctx.fillText(label, lx, ly);
           ctx.globalAlpha = 1;
         }
@@ -356,7 +364,7 @@ export class Overlay {
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < 0 || x > W || y < 0 || y > H) continue;
         ctx.strokeStyle = TYPE_COLORS.blackhole;
-        ctx.globalAlpha = 0.8;
+        ctx.globalAlpha = 0.8 * this.fade(s.distKm);
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.arc(x, y, 5, 0, Math.PI * 2);
@@ -431,12 +439,13 @@ export class Overlay {
       const lx = it.x + offset, ly = it.y - offset * 0.35;
       const box = { x: lx - 2, y: ly - 8, w: tw + 4, h: 16 };
       const collides = occupied.some((o) => box.x < o.x + o.w && box.x + box.w > o.x && box.y < o.y + o.h && box.y + box.h > o.y);
+      const k = isSel ? 1 : this.fade(it.distance);
 
       // Marker
       if (this.showMarkers && (it.radiusPx < 6 || isSel)) {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1;
-        ctx.globalAlpha = it.radiusPx < 6 ? 0.85 : 0.5;
+        ctx.globalAlpha = (it.radiusPx < 6 ? 0.85 : 0.5) * k;
         if (isSel && this.cinematic && it.radiusPx >= 6) {
           // a composed shot: the resolved subject needs no reticle
         } else if (isSel) {
@@ -476,7 +485,7 @@ export class Overlay {
       // Label
       if (this.showLabels && (!collides || isSel)) {
         ctx.fillStyle = isSel ? 'rgba(255,255,255,0.98)' : color;
-        ctx.globalAlpha = isSel ? 1 : b.data.type === 'moon' ? 0.8 : 0.92;
+        ctx.globalAlpha = isSel ? 1 : (b.data.type === 'moon' ? 0.8 : 0.92) * k;
         ctx.fillText(label, lx, ly);
         ctx.globalAlpha = 1;
         occupied.push(box);
@@ -694,7 +703,11 @@ export class Overlay {
     return !!h && x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
   }
 
-  /** Pick nearest body to screen point (px). */
+  /** distance dimming of a marker or name `km` from the camera (1 when off or unknown) */
+  private fade(km: number | undefined): number {
+    return km === undefined ? 1 : distanceFade(km, this.focusKm, this.dimStrength);
+  }
+
   /** "Name · 8.6 ly" when distances are on, otherwise just the name */
   private withDist(name: string, km?: number): string {
     return !this.showDistances || km === undefined ? name : `${name} · ${fmtScaleDistance(km)}`;
@@ -710,6 +723,7 @@ export class Overlay {
     return null;
   }
 
+  /** Pick nearest body to screen point (px). */
   pick(x: number, y: number, maxDist = 22): CelestialBody | null {
     let best: CelestialBody | null = null;
     let bestD = Infinity;

@@ -11,6 +11,10 @@ export interface Settings {
   galaxyNames: boolean;
   /** camera distance appended to labels ("Mars · 1.2 AU", "Sirius · 8.6 ly") */
   distances: boolean;
+  /** markers and names far beyond the object looked at fade (0 = off … 1 = strongest) */
+  dimByDistance: number;
+  /** the width of the view as a tape measure at the right of the top bar */
+  scaleRuler: boolean;
   galaxies: boolean;
   /** dwarf planets (with their moons) in the planetary system */
   dwarfs: boolean;
@@ -83,6 +87,8 @@ export const DEFAULT_SETTINGS: Settings = {
   starNames: false,
   galaxyNames: true,
   distances: false,
+  dimByDistance: 0,
+  scaleRuler: true,
   galaxies: true,
   dwarfs: true,
   minorBodies: true,

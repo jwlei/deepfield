@@ -40,7 +40,13 @@ export class NebulaClouds {
   /** Daytime sky (0 none … 1 full) */
   setDaylight(d: number): void {
     this.daylight = Math.min(1, d * 1.5);
-    for (const c of this.clouds) c.mat.uniforms.uDaylight.value = this.daylight;
+    for (const c of this.clouds) this.applyDaylight(c.mat);
+  }
+
+  /** the fade, and no draw at all once it is complete (the shader multiplies by 1 − daylight) */
+  private applyDaylight(mat: ShaderMaterial): void {
+    mat.uniforms.uDaylight.value = this.daylight;
+    mat.visible = this.daylight < 1;
   }
 
   private readonly clouds: Cloud[] = [];
@@ -190,7 +196,7 @@ export class NebulaClouds {
     points.renderOrder = -11;
     points.visible = false;
     this.scene.add(points);
-    mat.uniforms.uDaylight.value = this.daylight;
+    this.applyDaylight(mat);
     this.clouds.push({ index, landmark: l, points, mat, center });
   }
 

@@ -1,4 +1,3 @@
-#include <logdepthbuf_pars_fragment>
 // Star sprite of stars.vert: the round star of points.frag, drawn out along its motion-blur trail.
 uniform float uSoftness; // 0 = hard star, 1 = soft glow
 uniform vec4 uTint;      // rgb + strength: "procedural content" highlight (0 = off, default)
@@ -8,7 +7,7 @@ varying float vAlpha;
 varying vec4 vTrail;     // xy: trail direction on screen (unit, y up), z: half its length (px), w: the star's own diameter (px)
 varying float vPoint;    // sprite size (px)
 void main() {
-  #include <logdepthbuf_fragment>
+  // depth: written by the vertex (logdepth_point.glsl), so early-Z stays on
   // px from the sprite's centre, y up (gl_PointCoord runs downwards)
   vec2 p = (gl_PointCoord - 0.5) * vPoint;
   p.y = -p.y;

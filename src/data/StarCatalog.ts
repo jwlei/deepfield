@@ -12,8 +12,14 @@ import TierWorker from './StarTiers.worker?worker';
 
 export { STAR_NAMED, STAR_WD, STAR_PLANETS, STAR_GAIA_DIST, STAR_VELOCITY, type CatalogTier };
 
-/** Per-star rgb and catalogue index of a landed tier, computed off the main thread */
-export interface TierAttributes { colors: Float32Array; indices: Float32Array }
+/**
+ * A landed tier's draw attributes, computed off the main thread, in the order of its culling chunks
+ * (starChunks.ts): per star position, velocity, absolute magnitude, rgb and catalogue index (as a
+ * float); one record per chunk; and the order (slot → the tier's own index of the star)
+ */
+export interface TierAttributes {
+  positions: Float32Array; velocities: Int16Array; absMags: Float32Array; colors: Float32Array; indices: Float32Array; chunks: Float32Array; order: Uint32Array;
+}
 
 const SPECT = 'OBAFGKM';
 /** 0.1 km/s × 1 yr in parsecs */
@@ -220,7 +226,8 @@ export class StarCatalog {
           this.markColoured(res);
           this.count = t.first + t.count;
           this.loadedTiers.push(t);
-          for (const fn of this.tierListeners) fn(t, { colors: res.colors, indices: res.indices });
+          const attrs: TierAttributes = { positions: res.gpuPositions, velocities: res.gpuVelocities, absMags: res.gpuAbsMags, colors: res.colors, indices: res.indices, chunks: res.chunks, order: res.order };
+          for (const fn of this.tierListeners) fn(t, attrs);
         }
       } finally {
         worker.terminate();
@@ -247,6 +254,7 @@ export class StarCatalog {
       const id = BigInt(c.gaia);
       return [`${Number(id >> 32n)}:${Number(id & 0xffffffffn)}`, c];
     }));
+    const recolour = new Map<number, ColouredDwarf>();
     for (let k = 0; k < r.tier.count && want.size; k++) {
       const key = `${r.extHi[k]}:${r.extIds[k]}`;
       const c = want.get(key);
@@ -255,7 +263,14 @@ export class StarCatalog {
       const i = r.tier.first + k;
       this.coloured.set(i, c);
       this.names.set(i, { proper: c.wd, bayer: '', gliese: c.alias ?? '', constellation: '', host: '' });
-      r.colors.set(hexToRgb(c.hex), k * 3);
+      recolour.set(i, c);
+    }
+    // the colours are in the GPU's order: find each star by its catalogue index
+    for (let s = 0; s < r.tier.count && recolour.size; s++) {
+      const c = recolour.get(r.indices[s]);
+      if (!c) continue;
+      recolour.delete(r.indices[s]);
+      r.colors.set(hexToRgb(c.hex), s * 3);
     }
   }
 

@@ -4,18 +4,27 @@
  * grid over all of them. Both jobs are a few hundred milliseconds for the two-million-star tiers,
  * far too long for the main thread while a flight is on screen.
  *
+ * It also lays out the tier's copy for the GPU: reordered and cut into culling chunks
+ * (starChunks.ts), so StarPoints can leave out every chunk too faint to show.
+ *
  * Messages in:  { tier, core, buf }   (buf is transferred)
- * Messages out: { tier, arrays…, gridKeys, gridStart, gridIdx }  (all transferred)
+ * Messages out: { tier, arrays…, gpu arrays…, gridKeys, gridStart, gridIdx }  (all transferred)
  */
 import { absoluteMagnitude, bvToRgb } from '../astro/stellar';
+import { chunkBounds, spatialOrder } from './starChunks';
 import { STAR_GAIA_DIST, STAR_VELOCITY, STAR_WD, cellKey, guessBv, type CatalogTier } from './starTierFormat';
 
 export interface TierRequest { tier: CatalogTier; core: number; buf: ArrayBuffer }
 export interface TierResult {
   tier: CatalogTier;
+  /** catalogue arrays, in the file's order (a star's index in the catalogue depends on it) */
   positions: Float32Array; velocities: Int16Array; mags: Float32Array; absMags: Float32Array; flux0: Float32Array; bvs: Float32Array;
-  /** the stars' rgb (StarPoints' colour attribute) and their catalogue indices as floats (its starIndex attribute) */
-  colors: Float32Array; indices: Float32Array;
+  /**
+   * The GPU copy (StarPoints' attributes), in the order of its culling chunks: position, velocity,
+   * absolute magnitude, rgb and catalogue index (as a float: the shader's starIndex) per star, one
+   * record per chunk, and the order itself (the tier's own index of the star in each slot)
+   */
+  gpuPositions: Float32Array; gpuVelocities: Int16Array; gpuAbsMags: Float32Array; colors: Float32Array; indices: Float32Array; chunks: Float32Array; order: Uint32Array;
   spectClass: Uint8Array; spectSub: Uint8Array; lumClass: Uint8Array; flags: Uint8Array; extIds: Uint32Array; extHi: Uint32Array;
   gridKeys: Float64Array; gridStart: Uint32Array; gridIdx: Uint32Array;
 }
@@ -24,7 +33,10 @@ export interface TierResult {
 let allPositions = new Float32Array(0);
 let allCount = 0;
 
-function parse(t: CatalogTier, buf: ArrayBuffer): Omit<TierResult, 'gridKeys' | 'gridStart' | 'gridIdx'> {
+type Parsed = Omit<TierResult, 'gridKeys' | 'gridStart' | 'gridIdx' | keyof GpuLayout>;
+type GpuLayout = Pick<TierResult, 'gpuPositions' | 'gpuVelocities' | 'gpuAbsMags' | 'colors' | 'indices' | 'chunks' | 'order'>;
+
+function parse(t: CatalogTier, buf: ArrayBuffer): Parsed {
   const dv = new DataView(buf);
   if (dv.getUint32(4, true) !== 3 || dv.getUint32(8, true) !== t.count || dv.getUint32(16, true) !== t.first) throw new Error(`${t.file}: unexpected layout`);
   const REC = dv.getUint32(12, true);
@@ -35,7 +47,6 @@ function parse(t: CatalogTier, buf: ArrayBuffer): Omit<TierResult, 'gridKeys' | 
   const mags = new Float32Array(n), absMags = new Float32Array(n), flux0 = new Float32Array(n), bvs = new Float32Array(n);
   const spectClass = new Uint8Array(n), spectSub = new Uint8Array(n), lumClass = new Uint8Array(n), flags = new Uint8Array(n);
   const extIds = new Uint32Array(n), extHi = new Uint32Array(n);
-  const colors = new Float32Array(n * 3), indices = new Float32Array(n);
   for (let k = 0; k < n; k++) {
     const o = HEAD + k * REC;
     const x = dv.getFloat32(o, true), y = dv.getFloat32(o + 4, true), z = dv.getFloat32(o + 8, true);
@@ -57,11 +68,28 @@ function parse(t: CatalogTier, buf: ArrayBuffer): Omit<TierResult, 'gridKeys' | 
     absMags[k] = absoluteMagnitude(mag, d);
     flux0[k] = Math.pow(10, -0.4 * absMags[k]);
     bvs[k] = ci === 255 ? guessBv(cls, sub) : ci / 60 - 0.6;
-    const [r, g, b] = bvToRgb(bvs[k]);
-    colors[k * 3] = r; colors[k * 3 + 1] = g; colors[k * 3 + 2] = b;
-    indices[k] = t.first + k;
   }
-  return { tier: t, positions, velocities, mags, absMags, flux0, bvs, colors, indices, spectClass, spectSub, lumClass, flags, extIds, extHi };
+  return { tier: t, positions, velocities, mags, absMags, flux0, bvs, spectClass, spectSub, lumClass, flags, extIds, extHi };
+}
+
+/** The tier's GPU copy, star by star in the order of its culling chunks */
+function gpuLayout(p: Parsed): GpuLayout {
+  const n = p.tier.count;
+  const order = spatialOrder(p.positions, p.mags, n);
+  const gpuPositions = new Float32Array(n * 3), gpuVelocities = new Int16Array(n * 3), gpuAbsMags = new Float32Array(n);
+  const colors = new Float32Array(n * 3), indices = new Float32Array(n);
+  for (let s = 0; s < n; s++) {
+    const k = order[s];
+    for (let a = 0; a < 3; a++) {
+      gpuPositions[s * 3 + a] = p.positions[k * 3 + a];
+      gpuVelocities[s * 3 + a] = p.velocities[k * 3 + a];
+    }
+    gpuAbsMags[s] = p.absMags[k];
+    const [r, g, b] = bvToRgb(p.bvs[k]);
+    colors[s * 3] = r; colors[s * 3 + 1] = g; colors[s * 3 + 2] = b;
+    indices[s] = p.tier.first + k;
+  }
+  return { gpuPositions, gpuVelocities, gpuAbsMags, colors, indices, chunks: chunkBounds(order, p.positions, p.velocities, p.absMags), order };
 }
 
 /** Sort every tier star into cells (one native sort of packed cell·index keys) */
@@ -97,7 +125,7 @@ self.onmessage = (e: MessageEvent<TierRequest>) => {
     }
     allPositions.set(parsed.positions, (tier.first - core) * 3);
     allCount = Math.max(allCount, need);
-    const result: TierResult = { ...parsed, ...buildGrid() };
+    const result: TierResult = { ...parsed, ...gpuLayout(parsed), ...buildGrid() };
     const transfer = Object.values(result).filter((v): v is ArrayBufferView => ArrayBuffer.isView(v)).map((v) => v.buffer as ArrayBuffer);
     (self as unknown as Worker).postMessage(result, transfer);
   } catch (err) {
