@@ -6,6 +6,7 @@ import type { LandmarkScreen } from './LandmarkSprites';
 import { AU_KM } from '../core/constants';
 import { fmtScaleDistance } from '../ui/format';
 import { distanceFade } from './distanceFade';
+import { overlapsAny, skyAlpha, starNameLimit, SYSTEM_DEEP_SKY_ALPHA, SYSTEM_STAR_ALPHA, type Box } from './labelRules';
 
 export interface StarSelectionScreen {
   name: string;
@@ -111,6 +112,16 @@ export class Overlay {
   dimStrength = 0;
   /** camera distance (km) of what is being looked at, set each frame (0: none, nothing dims) */
   focusKm = 0;
+  /**
+   * The interface over the scene (top bar, dock, readouts; CSS px), kept current by the app: names
+   * are not drawn through it. The selection's name is, as the one the visitor asked for.
+   */
+  avoid: readonly Box[] = [];
+  /**
+   * How far out among the stars the camera is (labelRules.skyWeight: 0 in the planetary system,
+   * 1 between the stars): star and deep-sky names step back for the bodies near home.
+   */
+  skyWeight = 1;
   /** labels drawn in the last frame (for click / hover hit-testing) */
   private readonly labelHits: LabelHit[] = [];
   /** star names that won a spot last frame: they keep priority so declutter does not flicker */
@@ -243,8 +254,13 @@ export class Overlay {
       const sortedStars = [...namedStars].sort((a, b) => rank(a) - rank(b));
       const next = this.shownStarsNext;
       next.clear();
+      const magLimit = starNameLimit(this.skyWeight);
+      const starAlpha = skyAlpha(this.skyWeight, SYSTEM_STAR_ALPHA);
       for (const s of sortedStars) {
         if (!this.showStarNames && !(s.landmark && this.showMarkers) && s.id === undefined) continue;
+        // the home star and the signposts to the neighbours always; other stars by brightness
+        const ranked = s.index !== 0 && !s.landmark;
+        if (ranked && s.mag > magLimit) continue;
         if (selectedStar && selectedStar.kind === 'star' && selectedStar.name === s.name) continue;
         if (anyOccluder && occluded(s.dir)) continue;
         _v.copy(s.dir).multiplyScalar(1e11).project(camera);
@@ -259,15 +275,17 @@ export class Overlay {
           if (Math.abs(t.y - y) < 14 && x + 7 < t.x + t.w && x + 7 + w > t.x) { clash = true; break; }
         }
         if (clash) continue;
+        const hit = { x: x + 7, y: y - 14, w, h: 14 };
+        if (overlapsAny(hit, this.avoid)) continue;
         taken.push({ x: x + 7, y, w });
         next.add(s.name);
-        this.labelHits.push({ kind: 'star', index: s.index, name: s.name, id: s.id, x: x + 7, y: y - 14, w, h: 14 });
+        this.labelHits.push({ kind: 'star', index: s.index, name: s.name, id: s.id, ...hit });
         // fade the faintest labels so dense fields don't turn into a wall of text
         const fade = s.index === 0 || s.landmark ? 1 : Math.max(0.45, Math.min(1, 1 - (s.mag - 1.5) / 4));
         ctx.fillStyle = s.index === 0 ? 'rgba(255, 225, 160, 0.85)'
           : s.index < 0 ? (this.highlightProcedural ? `rgba(120, 255, 160, ${0.85 * fade})` : `rgba(195, 208, 235, ${0.7 * fade})`)
           : `rgba(205, 215, 235, ${0.75 * fade})`;
-        ctx.globalAlpha = (s.alpha ?? 1) * this.fade(s.distKm);
+        ctx.globalAlpha = (s.alpha ?? 1) * this.fade(s.distKm) * (ranked ? starAlpha : 1);
         if (s.landmark) {
           // the star itself is invisible from here: give the label a small ring to point at
           ctx.strokeStyle = s.index === 0 ? 'rgba(255, 225, 160, 0.85)' : 'rgba(205, 215, 235, 0.7)';
@@ -285,6 +303,7 @@ export class Overlay {
     }
 
     // Galaxy names
+    const deepAlpha = skyAlpha(this.skyWeight, SYSTEM_DEEP_SKY_ALPHA);
     if (!scope && this.showGalaxyNames && namedGalaxies.length) {
       ctx.font = 'italic 400 11px Lato, "Segoe UI", sans-serif';
       for (const s of namedGalaxies) {
@@ -295,12 +314,14 @@ export class Overlay {
         const x = (_v.x * 0.5 + 0.5) * W;
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < 0 || x > W || y < 0 || y > H) continue;
-        ctx.fillStyle = 'rgba(215, 190, 255, 0.6)';
         const glabel = this.withDist(s.name, s.distKm);
-        ctx.globalAlpha = this.fade(s.distKm);
+        const hit = { x: x + 7, y: y + 2, w: ctx.measureText(glabel).width, h: 14 };
+        if (overlapsAny(hit, this.avoid)) continue;
+        ctx.fillStyle = 'rgba(215, 190, 255, 0.6)';
+        ctx.globalAlpha = this.fade(s.distKm) * deepAlpha;
         ctx.fillText(glabel, x + 7, y + 9);
         ctx.globalAlpha = 1;
-        this.labelHits.push({ kind: 'galaxy', index: s.index, name: s.name, x: x + 7, y: y + 2, w: ctx.measureText(glabel).width, h: 14 });
+        this.labelHits.push({ kind: 'galaxy', index: s.index, name: s.name, ...hit });
       }
       ctx.font = '500 12px Lato, "Segoe UI", sans-serif';
     }
@@ -320,7 +341,7 @@ export class Overlay {
         const r = Math.min(Math.max(6, s.radiusPx), Math.max(W, H));
         if (r > H * 0.6) continue; // we're inside / on top of it
         const color = LANDMARK_COLORS[s.kind] ?? 'white';
-        const k = this.fade(s.distKm);
+        const k = this.fade(s.distKm) * deepAlpha;
         if (this.showMarkers) {
           ctx.strokeStyle = color;
           ctx.globalAlpha = (s.undiscovered ? 0.5 : 0.75) * k;
@@ -342,8 +363,10 @@ export class Overlay {
             if (Math.abs(t.y - ly) < 14 && lx < t.x + t.w && lx + w > t.x) { clash = true; break; }
           }
           if (clash) continue;
+          const hit = { x: lx, y: ly - 7, w, h: 14 };
+          if (overlapsAny(hit, this.avoid)) continue;
           taken.push({ x: lx, y: ly, w });
-          this.labelHits.push({ kind: 'landmark', index: s.index, name: s.name, x: lx, y: ly - 7, w, h: 14 });
+          this.labelHits.push({ kind: 'landmark', index: s.index, name: s.name, ...hit });
           ctx.fillStyle = color;
           ctx.globalAlpha = (s.undiscovered ? 0.7 : 1) * k;
           ctx.fillText(label, lx, ly);
@@ -371,11 +394,12 @@ export class Overlay {
         ctx.moveTo(x + 1.5, y);
         ctx.arc(x, y, 1.5, 0, Math.PI * 2);
         ctx.stroke();
-        if (this.showLabels) {
+        const blabel = this.showLabels ? this.withDist(s.name, s.distKm) : '';
+        const bhit = { x: x + 10, y: y - 13, w: ctx.measureText(blabel).width, h: 14 };
+        if (this.showLabels && !overlapsAny(bhit, this.avoid)) {
           ctx.fillStyle = TYPE_COLORS.blackhole;
-          const blabel = this.withDist(s.name, s.distKm);
           ctx.fillText(blabel, x + 10, y - 6);
-          this.labelHits.push({ kind: 'blackhole', index: -1, name: s.name, x: x + 10, y: y - 13, w: ctx.measureText(blabel).width, h: 14 });
+          this.labelHits.push({ kind: 'blackhole', index: -1, name: s.name, ...bhit });
         }
         ctx.globalAlpha = 1;
       }
@@ -387,8 +411,8 @@ export class Overlay {
     // Selected catalogue star / galaxy: reticle + name
     if (selectedStar) this.drawStarReticle(selectedStar, camera);
 
-    // Decide label visibility (declutter)
-    const occupied: Array<{ x: number; y: number; w: number; h: number }> = [];
+    // Decide label visibility (declutter): the interface is taken from the start
+    const occupied: Box[] = [...this.avoid];
     const sorted = [...this.items].sort((a, b) => {
       // bigger / more important first
       const ia = a.body === selected ? 1e9 : a.radiusPx * 10 + (5 - a.body.depth) * 100 + Math.log10(Math.max(a.body.radius, 1));
@@ -551,8 +575,8 @@ export class Overlay {
       }
     }
 
-    // Hover hint
-    if (this.hoverId) {
+    // Hover hint (not on the selection: its reticle rings it already, and two rings read as two objects)
+    if (this.hoverId && this.hoverId !== selected?.id) {
       const it = byId.get(this.hoverId);
       if (it && it.visible) {
         ctx.strokeStyle = 'rgba(255,255,255,0.5)';

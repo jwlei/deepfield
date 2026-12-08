@@ -21,7 +21,7 @@ export interface WelcomeHost {
   setTourScope(ids: string[] | null): void;
   setTourOverrides(o: { orbits?: boolean; fov?: number; exposure?: number }): void;
   showBackdrop(fly: boolean): void;
-  settle(frames: number, min?: number): Promise<void>;
+  settle(frames: number, min?: number, signal?: AbortSignal): Promise<void>;
   /** streamed imagery of a body: true once the tiles the current view needs have arrived (true when it has none) */
   imageryLoaded(bodyId: string): boolean;
   /** keep a body's loaded imagery from being released while the welcome is on */
@@ -92,25 +92,29 @@ export class Welcome {
   /**
    * Behind the loading screen: cut to every shot in turn and let a few frames render there, so
    * the planets' shaders compile and their surfaces bake before anyone watches. Ends on the
-   * backdrop the first flight departs from.
+   * backdrop the first flight departs from. `onStep` hears each shot done, so the loader keeps
+   * moving; once `signal` aborts (the time limit, or Skip intro), the rest is left to compile on
+   * the way instead.
    */
-  async prepare(): Promise<void> {
+  async prepare(onStep?: (done: number, total: number) => void, signal?: AbortSignal): Promise<void> {
     const h = this.host;
     if (!h.hasBody('saturn') || !h.hasBody('earth')) return;
     for (const id of IMAGERY_BODIES) h.pinImagery(id, true);
     const deadline = performance.now() + IMAGERY_WAIT_MS;
-    for (const shot of SHOTS) {
+    for (const [i, shot] of SHOTS.entries()) {
+      if (signal?.aborted) break;
       this.shoot(shot, 0.02);
-      await h.settle(WARM_FRAMES);
+      await h.settle(WARM_FRAMES, undefined, signal);
       // the Moon's far side and Io fill the frame: their real surfaces should be there when the
       // page comes, not pop in over the procedural globe a few seconds after
       const body = shot === 'moon' ? 'moon' : shot === 'io' ? 'io' : null;
-      while (body && h.hasBody(body) && !h.imageryLoaded(body) && performance.now() < deadline) await h.settle(6, 6);
+      while (body && h.hasBody(body) && !h.imageryLoaded(body) && performance.now() < deadline && !signal?.aborted) await h.settle(6, 6, signal);
+      onStep?.(i + 1, SHOTS.length);
     }
     h.setTourOverrides({});
     h.setTourScope(null);
     h.showBackdrop(false);
-    await h.settle(2, 2);
+    await h.settle(2, 2, signal);
   }
 
   /** Show the first page and fly to its shot. */
@@ -189,6 +193,12 @@ export class Welcome {
 
   /** called once the welcome has closed (the next one-time card may follow) */
   onFinish: (() => void) | null = null;
+
+  /** Skipped from the loader, never shown: the flag is set and the imagery kept for it let go */
+  skip(): void {
+    Welcome.dismiss();
+    for (const id of IMAGERY_BODIES) this.host.pinImagery(id, false);
+  }
 
   /** Close for good: the flag is set, the app is handed back on the circling backdrop. */
   finish(): void {
