@@ -52,6 +52,8 @@ import { AU_KM, CAMERA_FAR_KM, DAY_S, DEG, J2000_JD, PARSEC_KM } from './core/co
 import { starLightColor } from './astro/stellar';
 import { fmtDuration, fmtLightYears, fmtScaleDistance } from './ui/format';
 import { viewSpanKm } from './ui/viewScale';
+import { watchScreenRects } from './ui/screenRects';
+import { skyWeight } from './render/labelRules';
 import { _, applyDom, fixed, initI18n } from './i18n';
 import { Missions, type ActiveMission } from './core/Missions';
 import { TrajectoryLines } from './render/TrajectoryLines';
@@ -99,6 +101,10 @@ const BACKDROP_ORBIT = 0.03;
 const SUN_MARKER_PC = 0.001;
 /** longest a warm-up step behind the loader waits for programs still compiling before it moves on */
 const SETTLE_COMPILE_MS = 120_000;
+/** first visit: the intro's warm-up behind the loader stops after this long (ms); the rest compiles on the way */
+const WARM_UP_LIMIT_MS = 15_000;
+/** first visit: the loader offers Skip intro after this long (ms) */
+const SKIP_INTRO_AFTER_MS = 5_000;
 /** after the loader lifts, when the landing programs start compiling in the background */
 const GROUND_WARM_DELAY_MS = 10_000;
 /** scratch */
@@ -246,6 +252,8 @@ class App implements UIHost {
     this.lensFlare = new LensFlare(scene);
     this.points = new BodyPoints(scene);
     this.overlay = new Overlay(overlayCanvas);
+    // the names in the scene keep off the interface laid over it
+    this.overlay.avoid = watchScreenRects('#topbar > *, #system-strip, #bottombar > *, #bottombar .time-block, #bottombar .nav-block, #tabbar');
     this.input = new Input(sceneCanvas);
     this.camera = new CameraController(this.universe);
     this.trajectories = new TrajectoryLines(scene);
@@ -338,12 +346,16 @@ class App implements UIHost {
    * Resolve after `n` rendered frames, or sooner once nothing is being baked any more (at least
    * `min` frames): the warm-up behind the loader waits like this at each of the welcome's shots.
    * Frames that skipped their draw for compiling programs don't count, up to SETTLE_COMPILE_MS.
+   * Resolves at once when `signal` aborts.
    */
-  settle(n: number, min = 4): Promise<void> {
+  settle(n: number, min = 4, signal?: AbortSignal): Promise<void> {
     const giveUp = performance.now() + SETTLE_COMPILE_MS;
     return new Promise((resolve) => {
+      if (signal?.aborted) { resolve(); return; }
+      signal?.addEventListener('abort', () => resolve(), { once: true });
       let k = 0;
       const tick = (): void => {
+        if (signal?.aborted) return;
         if (!this.shadersPending || performance.now() > giveUp) k++;
         if (k >= n || (k >= min && !this.bodies.baking)) resolve();
         else requestAnimationFrame(tick);
@@ -2731,6 +2743,7 @@ class App implements UIHost {
     } : null;
     const focusKm = this.camera.focusDistance();
     this.overlay.focusKm = focusKm ?? 0;
+    this.overlay.skyWeight = skyWeight(this.camera.position.distanceTo(this.universe.star.position));
     this.overlay.draw(this.bodies.views, eng.camera, this.selected, namedStars, starSel, this.uiVisible, s.galaxies && !dim ? this.galaxySprites.named : [], this.blackHoleMarkers(camPos), dim ? [] : this.landmarkSprites.named, null, this.overlay.scope && !this.overlay.scope.has('sun') ? null : this.sunMarker(camPos), groundUp);
     const selDist = this.selected ? this.bodies.byId.get(this.selected.id)?.distance ?? 0 : 0;
     this.ui.update(now, dt, selDist);
@@ -2988,16 +3001,28 @@ async function boot(): Promise<void> {
     // visited once behind the loading screen first, so shaders compile and planets bake unseen
     // instead of stuttering the flights.
     const intro = !launch.target && !launch.open && Welcome.due;
+    let skipped = false;
     if (intro) {
       if (loaderText) loaderText.textContent = _('Preparing the scenes…');
-      await app.welcome.prepare();
+      // the warm-up has a time limit, and after a few seconds the visitor may skip the intro:
+      // a loader that stops moving looks like a crash
+      const warm = new AbortController();
+      const limit = setTimeout(() => warm.abort(), WARM_UP_LIMIT_MS);
+      const skip = document.getElementById('loader-skip') as HTMLButtonElement | null;
+      const offer = setTimeout(() => { if (skip) skip.hidden = false; }, SKIP_INTRO_AFTER_MS);
+      skip?.addEventListener('click', () => { skipped = true; warm.abort(); }, { once: true });
+      await app.welcome.prepare((done, total) => progress.step(94 + (5 * done) / total), warm.signal);
+      clearTimeout(limit);
+      clearTimeout(offer);
+      if (skip) skip.hidden = true;
+      if (skipped) app.welcome.skip();
     } else {
       // the first view's programs compile behind the loader instead of freezing its first frame
       await app.settle(2, 2);
     }
     progress.done();
     app.ready();
-    if (intro) app.welcome.start();
+    if (intro && !skipped) app.welcome.start();
   } catch (err) {
     console.error(err);
     progress.stopTracking();

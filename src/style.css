@@ -468,8 +468,13 @@ input[type=range] { width: 120px; accent-color: var(--accent); }
 .nav-block { display: grid; grid-template-columns: auto auto; column-gap: 14px; row-gap: 1px; justify-content: end; }
 .nav-row { display: contents; }
 .nav-row[hidden] { display: none; }
-.nav-row .k { color: var(--text-3); font-size: 11px; text-align: right; line-height: 1.5; }
+.nav-row .k { color: var(--text-2); font-size: 11px; text-align: right; line-height: 1.5; }
 .nav-row > span:last-child { font-family: var(--mono); font-size: 11.5px; color: var(--text); text-align: right; line-height: 1.5; }
+/* the clock and the readout sit on the scene: a soft dark ground, fading out past their edges,
+   keeps them legible over the bright band of the galaxy without drawing a box */
+#bottombar .time-block, #bottombar .nav-block {
+  border-radius: 14px; background: rgb(6 9 14 / 0.45); box-shadow: 0 0 26px 14px rgb(6 9 14 / 0.45);
+}
 
 #copyright, #imagery-credit {
   position: absolute; bottom: 3px;
@@ -699,6 +704,12 @@ body.welcoming #ui > :not(#welcome), body.welcoming canvas#overlay { visibility:
 }
 .loader-text { font-family: var(--font); font-size: 15px; color: var(--text-2); }
 #loader.ready .loader-fill { transform: none; }
+.loader-skip {
+  margin-top: 8px; padding: 6px 14px; border: 1px solid var(--border-strong); border-radius: 999px;
+  background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer;
+}
+.loader-skip:hover { color: var(--text); border-color: var(--text-3); }
+.loader-skip[hidden] { display: none; }
 
 
 @media (prefers-reduced-motion: reduce) {
@@ -790,7 +801,8 @@ body.welcoming #ui > :not(#welcome), body.welcoming canvas#overlay { visibility:
     animation: dock-grow 0.18s ease-out both;
   }
   .time-pop-close { display: inline-grid; position: absolute; top: 6px; right: 6px; }
-  #bottombar .time-block, #bottombar .nav-block { grid-area: auto; justify-self: stretch; }
+  /* in the time pop-up, on its own panel: no ground of their own */
+  #bottombar .time-block, #bottombar .nav-block { grid-area: auto; justify-self: stretch; background: none; box-shadow: none; }
   .time-block { display: flex; flex-direction: column; align-items: center; }
   .time-date { font-size: 13px; margin-bottom: 5px; }
   .time-controls { justify-content: center; }
