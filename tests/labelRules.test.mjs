@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  INTERSTELLAR_KM, overlapsAny, skyAlpha, skyWeight, starNameLimit, SYSTEM_KM, SYSTEM_STAR_NAME_MAG,
+  INTERSTELLAR_KM, isSelectionSpot, overlapsAny, skyAlpha, skyWeight, starNameLimit, SYSTEM_KM, SYSTEM_STAR_NAME_MAG,
 } from '../src/render/labelRules.ts';
 
 const AU_KM = 149_597_870.7;
@@ -42,4 +42,15 @@ test('sky names step back near home and come forward among the stars', () => {
   assert.equal(skyAlpha(1, 0.5), 1);
   assert.equal(skyAlpha(0.5, 0.5), 0.75);
   assert.equal(skyAlpha(2, 0.5), 1);
+});
+
+test('the selection is named once, whichever list it turns up in again', () => {
+  // the same name anywhere (a landmark star that is also a star system)
+  assert.equal(isSelectionSpot('Eta Carinae', 500, 500, 'Eta Carinae', 100, 100), true);
+  // another name on the selection's spot (the same star, catalogued under another name)
+  assert.equal(isSelectionSpot('HD 93308', 103, 102, 'Eta Carinae', 100, 100), true);
+  // a neighbour a little way off keeps its name
+  assert.equal(isSelectionSpot('Carina Nebula', 120, 100, 'Eta Carinae', 100, 100), false);
+  // nothing selected, or the selection off screen
+  assert.equal(isSelectionSpot('Sirius', 100, 100, null, NaN, NaN), false);
 });

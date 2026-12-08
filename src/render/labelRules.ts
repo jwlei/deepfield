@@ -49,3 +49,15 @@ export const SYSTEM_DEEP_SKY_ALPHA = 0.5;
 export function skyAlpha(weight: number, floor: number): number {
   return floor + (1 - floor) * Math.min(1, Math.max(0, weight));
 }
+
+/** a sky label this close to the selection (CSS px) marks the same object */
+export const SAME_SPOT_PX = 6;
+
+/**
+ * `true` when a sky label (`name` at x, y) is the selection again, listed in another catalogue:
+ * the same name, or drawn on the selection's spot (`selX`, `selY`; NaN when off screen). The
+ * reticle names the selection; a second name and ring beside it read as a second object.
+ */
+export function isSelectionSpot(name: string, x: number, y: number, selName: string | null, selX: number, selY: number): boolean {
+  return name === selName || Math.hypot(x - selX, y - selY) < SAME_SPOT_PX;
+}
