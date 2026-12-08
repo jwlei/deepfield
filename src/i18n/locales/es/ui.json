@@ -635,7 +635,6 @@
   "Dim markers and names beyond the object in view": "Atenuar marcadores y nombres más allá del objeto en vista",
   "Off": "Desactivado",
   "Scale ruler (width of the view)": "Regla de escala (ancho de la vista)",
-  "Re-centre on {name}": "Volver a centrar en {name}",
   "The view is about {span} from edge to edge; one tick is {step}": "La vista mide unos {span} de borde a borde; cada marca es {step}",
   "Procedural star names (YE …)": "Nombres de estrellas procedurales (YE …)",
   "Unresolved star field · nearby individual stars are clickable (the cursor changes)": "Campo estelar sin resolver · las estrellas cercanas se pueden seleccionar (el cursor cambia)",

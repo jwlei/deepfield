@@ -45,7 +45,7 @@ import { SkyGrid } from './render/SkyGrid';
 import { Overlay, type StarSelectionScreen, type SunMarkerScreen } from './render/Overlay';
 import type { NamedStarScreen } from './render/StarPoints';
 import { Input } from './input/Input';
-import { CameraController, type SurfaceStand, type ZoomSnap } from './camera/CameraController';
+import { CameraController, type SurfaceStand } from './camera/CameraController';
 import { UI, type UIHost } from './ui/UI';
 import { GRAPHICS_PRESETS, finishGraphicsProbe, graphicsProbePending, loadSettings, saveSettings, type Settings } from './ui/Settings';
 import { AU_KM, CAMERA_FAR_KM, DAY_S, DEG, J2000_JD, PARSEC_KM } from './core/constants';
@@ -66,9 +66,6 @@ import { LoadProgress } from './ui/LoadProgress';
 import type { MissionPlan } from './astro/mission';
 
 const IDENTITY = new Matrix3();
-
-/** Something selectable on the sky at a screen point (see App.hitSky) */
-type SkyHit = { kind: 'star' | 'blackhole'; id: string } | { kind: 'landmark' | 'galaxy'; index: number } | { kind: 'far'; ref: FarRef };
 
 /** Render settings a composed shot (the welcome) forces while it plays */
 interface SceneOverrides {
@@ -177,7 +174,6 @@ class App implements UIHost {
   /** motion blur of the stars: at speed they stretch into streaks */
   private readonly starTrail = new StarTrail();
   private readonly pivotPc = new Vector3();
-  private readonly pivotKm = new Vector3();
   /** the object size hint has been shown on entering free roam this session */
   private objectSizeHinted = false;
   private readonly camForward = new Vector3();
@@ -275,7 +271,6 @@ class App implements UIHost {
     this.showBackdrop(false);
 
     this.input.onClick = (x, y, dbl) => this.onClick(x, y, dbl);
-    this.input.onZoomStart = (x, y) => this.onZoomStart(x, y);
     this.input.onKey = (code, e) => this.onKey(code, e);
     this.input.onLockChange = (locked) => this.onLockChange(locked);
     let hoverAt = 0;
@@ -1499,11 +1494,25 @@ class App implements UIHost {
       }
       return;
     }
-    // stars of other systems, galaxies, nebulae: orbit a fixed point of the current frame
-    const sel = this.selectionHit();
-    const pivot = sel ? this.skyPivot(sel) : null;
-    if (!pivot) return;
-    const { point: centre, radius, name } = pivot;
+    // galaxies / nebulae: orbit a fixed point of the current frame
+    const u = this.universe;
+    let centre: Vector3 | null = null, radius = 0, name = '';
+    if (this.selectedGalaxy !== null) {
+      const i = this.selectedGalaxy;
+      centre = u.galaxyRelative(i, new Vector3());
+      radius = u.galaxies.radius[i] * PARSEC_KM * 0.02;
+      name = u.galaxies.name(i);
+    } else if (this.selectedLandmark !== null) {
+      const i = this.selectedLandmark;
+      centre = u.landmarkRelative(i, new Vector3());
+      radius = u.landmarks[i].def.radiusPc * PARSEC_KM * 0.3;
+      name = _(u.landmarks[i].def.name);
+    } else if (this.selectedFar !== null) {
+      centre = this.farRelative(this.selectedFar, _zero);
+      radius = this.farRadiusPc(this.selectedFar) * PARSEC_KM * 0.05;
+      name = this.farName(this.selectedFar);
+    }
+    if (!centre) return;
     if (cam.mode === 'orbit' && cam.anchor && cam.anchor.position.distanceToSquared(centre) < 1e-6 * Math.max(1, centre.lengthSq())) {
       cam.setMode('free');
       this.ui.showToast(_('Free flight'));
@@ -1512,89 +1521,6 @@ class App implements UIHost {
       this.ui.showToast(_('Following {name}', { name }));
     }
   }
-
-  /** The sky object selected (a star of another system, a galaxy, a nebula), as a click on it would find it */
-  private selectionHit(): SkyHit | null {
-    if (this.selectedStar !== null && this.selectedStar !== this.universe.current.starId) return { kind: 'star', id: this.selectedStar };
-    if (this.selectedGalaxy !== null) return { kind: 'galaxy', index: this.selectedGalaxy };
-    if (this.selectedLandmark !== null) return { kind: 'landmark', index: this.selectedLandmark };
-    if (this.selectedFar !== null) return { kind: 'far', ref: this.selectedFar };
-    return null;
-  }
-
-  /**
-   * A sky object as an orbit pivot: its position in the current frame (km) and how near the camera
-   * may come. Black holes of other systems have none (their system's star is the way there).
-   */
-  private skyPivot(hit: SkyHit): { point: Vector3; radius: number; name: string } | null {
-    const u = this.universe;
-    switch (hit.kind) {
-      case 'star': return { point: u.starRelative(hit.id, _zero), radius: u.starInfo(hit.id).radiusKm * 5, name: u.starName(hit.id) };
-      case 'galaxy': return { point: u.galaxyRelative(hit.index, new Vector3()), radius: u.galaxies.radius[hit.index] * PARSEC_KM * 0.02, name: u.galaxies.name(hit.index) };
-      case 'landmark': return { point: u.landmarkRelative(hit.index, new Vector3()), radius: u.landmarks[hit.index].def.radiusPc * PARSEC_KM * 0.3, name: _(u.landmarks[hit.index].def.name) };
-      case 'far': return { point: this.farRelative(hit.ref, _zero), radius: this.farRadiusPc(hit.ref) * PARSEC_KM * 0.05, name: this.farName(hit.ref) };
-      default: return null;
-    }
-  }
-
-  /** select what a sky hit points at (as a click does) */
-  private selectHit(hit: SkyHit): void {
-    switch (hit.kind) {
-      case 'star': this.selectStar(hit.id); break;
-      case 'galaxy': this.selectGalaxy(hit.index); break;
-      case 'landmark': this.selectLandmark(hit.index); break;
-      case 'far': this.selectFar(hit.ref); break;
-      default: break;
-    }
-  }
-
-  /**
-   * A wheel or pinch gesture starts at (x, y), CSS px. With something selected and on screen, the zoom
-   * goes toward it wherever the gesture is; with nothing selected, toward an object near the
-   * pointer. The camera follows it from the first step in; otherwise it zooms toward the pivot as
-   * always. Only while orbiting: in free flight the wheel sets the speed.
-   */
-  private onZoomStart(x: number, y: number): void {
-    const cam = this.camera;
-    cam.zoomSnap = cam.mode === 'orbit' && !cam.autopilot ? this.zoomSnapAt(x, y) : null;
-  }
-
-  private zoomSnapAt(x: number, y: number): ZoomSnap | null {
-    const tol = this.input.coarse ? 2 : 1;
-    const near = 24 * tol;
-    const bodySnap = (b: CelestialBody): ZoomSnap | null => b === this.camera.target ? null : {
-      body: b, point: b.position, minKm: Math.max(b.radius * 1.05, 1), name: b.name,
-      onTake: () => { this.select(b); this.ui.showToast(_('Following {name}', { name: b.name })); },
-    };
-    const skySnap = (hit: SkyHit): ZoomSnap | null => {
-      const p = this.skyPivot(hit);
-      return p && {
-        body: null, point: p.point, minKm: p.radius, name: p.name,
-        onTake: () => { this.selectHit(hit); this.ui.showToast(_('Following {name}', { name: p.name })); },
-      };
-    };
-    // the selection, wherever the gesture is (always the same target: a pinch never slides it away);
-    // off screen, or followed already, the zoom goes toward the pivot
-    if (this.selected) return this.onScreen(this.selected.position) ? bodySnap(this.selected) : null;
-    const sel = this.selectionHit();
-    if (sel) {
-      const p = this.skyPivot(sel);
-      const followed = p && this.camera.anchor && this.camera.anchor.position.distanceTo(p.point) < p.radius;
-      return p && !followed && this.onScreen(p.point) ? skySnap(sel) : null;
-    }
-    // nothing selected: an object under the pointer (the body followed is the pivot already)
-    const b = this.overlay.pick(x, y, near);
-    if (b) return bodySnap(b);
-    const hit = this.hitSky(x, y, tol);
-    return hit ? skySnap(hit) : null;
-  }
-
-  /** `true` when a point of the current frame (km) is in front of the camera and within the view */
-  private onScreen(point: Vector3): boolean {
-    const v = this.screenV.copy(point).sub(this.camera.position).project(this.engine.camera);
-    return v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
-  }
-  private readonly screenV = new Vector3();
 
   /* ---------------- Missions ---------------- */
   launchMission(plan: MissionPlan, follow: boolean, fitSeconds: number): ActiveMission {
@@ -1916,7 +1842,7 @@ class App implements UIHost {
   }
 
   /** Anything selectable on the sky at a screen point: catalogue / generated star, landmark, galaxy */
-  private hitSky(x: number, y: number, tol = 1): SkyHit | null {
+  private hitSky(x: number, y: number, tol = 1): { kind: 'star' | 'blackhole'; id: string } | { kind: 'landmark' | 'galaxy'; index: number } | { kind: 'far'; ref: FarRef } | null {
     const eng = this.engine;
     const u = this.universe;
     // the label text counts as the object: from afar the dot itself is a sub-pixel target
@@ -2061,17 +1987,12 @@ class App implements UIHost {
    */
   private checkFrameSwitch(dt: number): void {
     this.frameCheckAcc += dt;
-    // free flight, or orbiting a fixed point (a star zoomed toward): never while following a body of this system
-    const cam = this.camera;
-    const followsPoint = cam.mode === 'orbit' && cam.target === null && cam.anchor !== null;
-    if (this.frameCheckAcc < 0.5 || cam.autopilot || (cam.mode !== 'free' && !followsPoint)) return;
+    if (this.frameCheckAcc < 0.5 || this.camera.autopilot || this.camera.mode !== 'free') return;
     this.frameCheckAcc = 0;
     const u = this.universe;
     const curDistPc = this.camera.position.length() / PARSEC_KM;
     if (curDistPc < 0.02) return; // still deep inside the current system
     const n = u.nearestStar(this.camera.position, 3);
-    // following a point, switch only into the star followed (not past a star while circling a nebula)
-    if (followsPoint && u.starRelative(n.id, _zero).distanceTo(cam.anchor!.position) > cam.anchor!.radius * 10) return;
     // Only re-anchor when we are actually close to another star (a few pc): switching on every
     // nearest-neighbour change while cruising through a galaxy would reset velocity constantly.
     if (n.id === u.current.starId || n.distPc > 3 || n.distPc > curDistPc * 0.7) return;
@@ -2080,14 +2001,9 @@ class App implements UIHost {
     if (this.camera.speed > n.distPc * PARSEC_KM * 2) return;
     const delta = u.switchTo(n.id, this.time.jd, this.time.t);
     this.camera.shiftFrame(delta, u.star);
-    if (this.camera.target === u.star) {
-      // the star zoomed toward is now this system's star: select the body itself
-      this.select(u.star);
-    } else if (!followsPoint) {
-      this.select(null);
-      this.selectStar(null);
-      this.selectGalaxy(null);
-    }
+    this.select(null);
+    this.selectStar(null);
+    this.selectGalaxy(null);
     this.ui.showToast(_('Reference frame: {name} system', { name: u.star.name }));
   }
 
@@ -2697,8 +2613,8 @@ class App implements UIHost {
     this.points.update(star.position, camPos, this.starLuminosity);
     this.starPoints.setPixelRatio(eng.pixelRatio);
     const cam = this.camera;
-    const pivot = cam.mode === 'orbit' && !cam.autopilot ? cam.pivotPoint(this.pivotKm) : null;
-    const pivotPc = pivot ? this.universe.toParsecs(pivot, this.pivotPc) : null;
+    const pivot = cam.mode === 'orbit' && !cam.autopilot ? (cam.target ?? cam.anchor) : null;
+    const pivotPc = pivot ? this.universe.toParsecs(pivot.position, this.pivotPc) : null;
     this.starTrail.update(this.camPc, dt, s.starTrails, eng.width * eng.pixelRatio, eng.height * eng.pixelRatio, this.maxPointPx * eng.pixelRatio, pivotPc);
     this.starPoints.update(this.camPc, this.universe.current.catalogIndex);
     this.procPoints.update(this.camPc, eng.pixelRatio, this.universe.current.starId, dt);

@@ -635,7 +635,6 @@
   "Dim markers and names beyond the object in view": "Markierungen und Namen hinter dem betrachteten Objekt abblenden",
   "Off": "Aus",
   "Scale ruler (width of the view)": "Maßstab (Breite der Ansicht)",
-  "Re-centre on {name}": "Zurück zur Mitte von {name}",
   "The view is about {span} from edge to edge; one tick is {step}": "Die Ansicht ist von Rand zu Rand etwa {span} breit; ein Teilstrich ist {step}",
   "Procedural star names (YE …)": "Namen prozeduraler Sterne (YE …)",
   "Unresolved star field · nearby individual stars are clickable (the cursor changes)": "Unaufgelöstes Sternfeld · nahe Einzelsterne sind anklickbar (der Cursor ändert sich)",
