@@ -30,15 +30,8 @@ export class Input {
   private pinchDist = 0;
   private pinchCx = 0;
   private pinchCy = 0;
-  /** where the wheel or pinch gesture is: the pointer, or the point between the fingers (CSS px) */
-  private zoomX = NaN;
-  private zoomY = NaN;
-  /** the last wheel event, to tell a new wheel gesture from the rest of one */
-  private wheelAt = -Infinity;
 
   onClick: ((x: number, y: number, double: boolean) => void) | null = null;
-  /** a wheel or pinch gesture starts at (x, y): the app looks for an object near it to zoom toward */
-  onZoomStart: ((x: number, y: number) => void) | null = null;
   onKey: ((code: string, e: KeyboardEvent) => void) | null = null;
   /** pointer-lock state changed (free roam) */
   onLockChange: ((locked: boolean) => void) | null = null;
@@ -99,9 +92,6 @@ export class Input {
     this.pinchDist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
     this.pinchCx = (a.x + b.x) / 2;
     this.pinchCy = (a.y + b.y) / 2;
-    this.zoomX = this.pinchCx;
-    this.zoomY = this.pinchCy;
-    this.onZoomStart?.(this.zoomX, this.zoomY);
   }
 
   private onPointerDown = (e: PointerEvent) => {
@@ -198,13 +188,6 @@ export class Input {
     e.preventDefault();
     const d = e.deltaMode === 1 ? e.deltaY * 20 : e.deltaY;
     this.wheel += d;
-    // a pause or a moved pointer starts a new gesture (a trackpad sends a stream of small events)
-    const now = performance.now();
-    const fresh = now - this.wheelAt > 300 || Math.hypot(e.clientX - this.zoomX, e.clientY - this.zoomY) > 24 || !Number.isFinite(this.zoomX);
-    this.wheelAt = now;
-    this.zoomX = e.clientX;
-    this.zoomY = e.clientY;
-    if (fresh) this.onZoomStart?.(e.clientX, e.clientY);
   };
 
   private onKeyDown = (e: KeyboardEvent) => {

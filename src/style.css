@@ -202,9 +202,6 @@ input[type=range] { width: 120px; accent-color: var(--accent); }
 .scale-ruler .sr-major { stroke: var(--text-2); }
 /* a fixed slot for the number, so the tape does not shift as it changes */
 .scale-ruler .sr-label { min-width: 64px; text-align: right; }
-/* Re-centre: under the right end of the top bar while the pivot sits off the centre of what is followed */
-.recenter-btn { position: absolute; top: 62px; right: 16px; z-index: 3; height: 30px; padding: 0 12px; white-space: nowrap; }
-.recenter-btn[hidden] { display: none; }
 @media (max-width: 1180px) {
   .brand-sub { display: none; }
 }
@@ -882,9 +879,8 @@ body.scene-dim #info.dock-card, body.scene-dim .info-pill, body.scene-dim .ss-it
   .brand-name { display: block; font-size: 10.5px; color: var(--text-3); }
   .brand-sub { display: block; font-size: 16px; font-weight: 700; letter-spacing: 0; color: var(--text); text-shadow: 0 1px 10px rgba(0, 0, 0, 0.7); }
   .brand-sub::before { content: none; }
-  /* the ruler over the scene, its tape 60 % of the width (ScaleRuler); Re-centre at the top right, a finger's size */
+  /* the ruler over the scene, its tape 60 % of the width (ScaleRuler) */
   .scale-ruler { width: auto; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
-  .recenter-btn { top: calc(66px + env(safe-area-inset-top)); height: 40px; background: var(--glass); }
 
   /* the tab bar: the scene shows through, blurred and a little darker */
   .tabbar {
