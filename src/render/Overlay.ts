@@ -6,7 +6,7 @@ import type { LandmarkScreen } from './LandmarkSprites';
 import { AU_KM } from '../core/constants';
 import { fmtScaleDistance } from '../ui/format';
 import { distanceFade } from './distanceFade';
-import { overlapsAny, skyAlpha, starNameLimit, SYSTEM_DEEP_SKY_ALPHA, SYSTEM_STAR_ALPHA, type Box } from './labelRules';
+import { isSelectionSpot, overlapsAny, skyAlpha, starNameLimit, SYSTEM_DEEP_SKY_ALPHA, SYSTEM_STAR_ALPHA, type Box } from './labelRules';
 
 export interface StarSelectionScreen {
   name: string;
@@ -236,6 +236,19 @@ export class Overlay {
     ctx.font = '500 12px Lato, "Segoe UI", sans-serif';
     ctx.textBaseline = 'middle';
 
+    // The selection is named once, by its reticle: the same object in another list (a landmark
+    // star that is also a star system, a body that is a catalogue star) gets no second name there
+    const selName = selectedStar?.name ?? selected?.name ?? null;
+    let selX = NaN, selY = NaN;
+    if (selectedStar) {
+      _v.copy(selectedStar.dir).multiplyScalar(1e11).project(camera);
+      if (_v.z < 1 && _v.z > -1) { selX = (_v.x * 0.5 + 0.5) * W; selY = (-_v.y * 0.5 + 0.5) * H; }
+    } else if (selected) {
+      const it = byId.get(selected.id);
+      if (it?.visible) { selX = it.x; selY = it.y; }
+    }
+    const isSel = (name: string, x: number, y: number): boolean => isSelectionSpot(name, x, y, selName, selX, selY);
+
     // The sun marker's label gets its spot first; star and landmark labels keep clear of it
     const sunBox = sun && (this.showMarkers || this.showLabels) ? this.sunLabelBox(sun, camera) : null;
 
@@ -261,13 +274,13 @@ export class Overlay {
         // the home star and the signposts to the neighbours always; other stars by brightness
         const ranked = s.index !== 0 && !s.landmark;
         if (ranked && s.mag > magLimit) continue;
-        if (selectedStar && selectedStar.kind === 'star' && selectedStar.name === s.name) continue;
         if (anyOccluder && occluded(s.dir)) continue;
         _v.copy(s.dir).multiplyScalar(1e11).project(camera);
         if (_v.z > 1 || _v.z < -1) continue;
         const x = (_v.x * 0.5 + 0.5) * W;
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < 0 || x > W || y < 0 || y > H) continue;
+        if (isSel(s.name, x, y)) continue;
         const label = this.withDist(s.name, s.distKm);
         const w = ctx.measureText(label).width + 10;
         let clash = false;
@@ -307,13 +320,13 @@ export class Overlay {
     if (!scope && this.showGalaxyNames && namedGalaxies.length) {
       ctx.font = 'italic 400 11px Lato, "Segoe UI", sans-serif';
       for (const s of namedGalaxies) {
-        if (selectedStar && selectedStar.kind === 'galaxy' && selectedStar.name === s.name) continue;
         if (anyOccluder && occluded(s.dir)) continue;
         _v.copy(s.dir).multiplyScalar(1e11).project(camera);
         if (_v.z > 1 || _v.z < -1) continue;
         const x = (_v.x * 0.5 + 0.5) * W;
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < 0 || x > W || y < 0 || y > H) continue;
+        if (isSel(s.name, x, y)) continue;
         const glabel = this.withDist(s.name, s.distKm);
         const hit = { x: x + 7, y: y + 2, w: ctx.measureText(glabel).width, h: 14 };
         if (overlapsAny(hit, this.avoid)) continue;
@@ -331,13 +344,13 @@ export class Overlay {
       ctx.font = '400 11px Lato, "Segoe UI", sans-serif';
       const taken: Array<{ x: number; y: number; w: number }> = sunBox ? [sunBox] : [];
       for (const s of landmarks) {
-        if (selectedStar && selectedStar.kind === 'landmark' && selectedStar.name === s.name) continue;
         if (anyOccluder && occluded(s.dir)) continue;
         _v.copy(s.dir).multiplyScalar(1e11).project(camera);
         if (_v.z > 1 || _v.z < -1) continue;
         const x = (_v.x * 0.5 + 0.5) * W;
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
+        if (isSel(s.name, x, y)) continue;
         const r = Math.min(Math.max(6, s.radiusPx), Math.max(W, H));
         if (r > H * 0.6) continue; // we're inside / on top of it
         const color = LANDMARK_COLORS[s.kind] ?? 'white';
@@ -379,13 +392,13 @@ export class Overlay {
     // Black holes in other systems: ring marker + name
     if (!scope && this.showMarkers && blackHoles.length) {
       for (const s of blackHoles) {
-        if (selectedStar && selectedStar.name === s.name) continue;
         if (anyOccluder && occluded(s.dir)) continue;
         _v.copy(s.dir).multiplyScalar(1e11).project(camera);
         if (_v.z > 1 || _v.z < -1) continue;
         const x = (_v.x * 0.5 + 0.5) * W;
         const y = (-_v.y * 0.5 + 0.5) * H;
         if (x < 0 || x > W || y < 0 || y > H) continue;
+        if (isSel(s.name, x, y)) continue;
         ctx.strokeStyle = TYPE_COLORS.blackhole;
         ctx.globalAlpha = 0.8 * this.fade(s.distKm);
         ctx.lineWidth = 1;
